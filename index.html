@@ -441,8 +441,17 @@ async function renderPhotos() {
     );
 
     gallery.innerHTML = "";
+
     photoURLs.forEach(url => URL.revokeObjectURL(url));
     photoURLs = [];
+
+    gallery.style.cssText = `
+      display:grid;
+      grid-template-columns:repeat(3,1fr);
+      gap:5px;
+      max-width:800px;
+      margin:auto;
+    `;
 
     if (!photos.length) {
       gallery.textContent = "No photos uploaded yet.";
@@ -450,75 +459,185 @@ async function renderPhotos() {
     }
 
     photos.reverse().forEach(photo => {
-      const card = document.createElement("div");
-      card.className = "photo-card";
-
       const img = document.createElement("img");
       const url = URL.createObjectURL(photo.file);
+
       photoURLs.push(url);
       img.src = url;
       img.alt = photo.name;
 
-      const name = document.createElement("p");
-      name.textContent = photo.name;
+      img.style.cssText = `
+        width:100%;
+        aspect-ratio:1;
+        object-fit:cover;
+        border-radius:5px;
+        cursor:pointer;
+      `;
 
-      const del = document.createElement("button");
-      del.textContent = "🗑️ Delete";
-      del.className = "delete";
+      img.onclick = () => openPhotoViewer(photo);
 
-      del.onclick = async () => {
-        if (confirm("Delete this photo?")) {
-          try {
-            await photoAction(
-              "readwrite", store => store.delete(photo.id)
-            );
-            await renderPhotos();
-          } catch {
-            alert("Could not delete photo.");
-          }
-        }
-      };
-
-      const share = document.createElement("button");
-share.textContent = "📤 Share Photo";
-
-share.onclick = async () => {
-  const file = new File(
-    [photo.file],
-    photo.name,
-    { type: photo.file.type }
-  );
-
-  try {
-    if (navigator.canShare &&
-        navigator.canShare({ files: [file] })) {
-
-      await navigator.share({
-        files: [file]
-      });
-
-    } else {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(file);
-      a.download = file.name;
-      a.click();
-
-      alert("Share unavailable. Original photo download requested.");
-    }
-  } catch (error) {
-    if (error.name !== "AbortError") {
-      alert("Sharing failed.");
-    }
-  }
-};
-
-card.append(img, name, share, del);
-      gallery.appendChild(card);
+      gallery.appendChild(img);
     });
 
   } catch {
-    gallery.textContent = "Could not open photo storage.";
+    gallery.textContent = "Could not open gallery.";
   }
+}
+
+function openPhotoViewer(photo) {
+  const viewer = document.createElement("dialog");
+
+  viewer.style.cssText = `
+    position:fixed;
+    inset:0;
+    width:100%;
+    height:100%;
+    max-width:none;
+    max-height:none;
+    margin:0;
+    padding:10px;
+    box-sizing:border-box;
+    border:none;
+    background:#101010;
+    color:white;
+  `;
+
+  const close = document.createElement("button");
+  close.textContent = "⬅ Back";
+  close.onclick = () => viewer.close();
+
+  const img = document.createElement("img");
+  const url = URL.createObjectURL(photo.file);
+
+  img.src = url;
+  img.style.cssText = `
+    display:block;
+    width:100%;
+    height:65vh;
+    object-fit:contain;
+  `;
+
+  const bar = document.createElement("div");
+  bar.style.cssText = `
+    display:flex;
+    justify-content:center;
+    flex-wrap:wrap;
+    gap:2px;
+  `;
+
+  function button(label, action) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.style.cssText = `
+      background:transparent;
+      color:white;
+      border:1px solid #555;
+      padding:8px;
+      margin:3px;
+      font-size:13px;
+      border-radius:6px;
+    `;
+    b.onclick = action;
+    bar.appendChild(b);
+  }
+
+  button("✏️ Edit", () => {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+
+    if (!img.naturalWidth) return;
+
+    canvas.width = img.naturalHeight;
+    canvas.height = img.naturalWidth;
+
+    ctx.translate(canvas.width, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, 0, 0);
+
+    canvas.toBlob(async blob => {
+      if (!blob) return;
+
+      try {
+        const name = "Edited_" +
+          photo.name.replace(/\.[^.]+$/, "") + ".png";
+
+        const file = new File([blob], name, {
+          type: "image/png"
+        });
+
+        await photoAction("readwrite", store =>
+          store.add({name, file})
+        );
+
+        viewer.close();
+        await renderPhotos();
+        alert("Edited copy saved!");
+      } catch {
+        alert("Could not save edited photo.");
+      }
+    }, "image/png");
+  });
+
+  button("📤 Share", async () => {
+    try {
+      const file = new File(
+        [photo.file], photo.name,
+        {type:photo.file.type}
+      );
+
+      if (navigator.canShare &&
+          navigator.canShare({files:[file]})) {
+        await navigator.share({files:[file]});
+      } else {
+        alert("Share unavailable. Use Download.");
+      }
+    } catch(e) {
+      if (e.name !== "AbortError")
+        alert("Sharing failed.");
+    }
+  });
+
+  button("📥 Download", () => {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = photo.name;
+    a.click();
+  });
+
+  button("🗑️ Delete", async () => {
+    if (!confirm("Delete this photo?")) return;
+
+    try {
+      await photoAction("readwrite", store =>
+        store.delete(photo.id)
+      );
+      viewer.close();
+      await renderPhotos();
+    } catch {
+      alert("Delete failed.");
+    }
+  });
+
+  button("ℹ️ Info", () => {
+    alert(
+      "Name: " + photo.name +
+      "\nType: " + photo.file.type +
+      "\nSize: " +
+      (photo.file.size / 1024).toFixed(1) + " KB" +
+      "\nWidth: " + img.naturalWidth + " px" +
+      "\nHeight: " + img.naturalHeight + " px"
+    );
+  });
+
+  viewer.append(close, img, bar);
+  document.body.appendChild(viewer);
+
+  viewer.onclose = () => {
+    URL.revokeObjectURL(url);
+    viewer.remove();
+  };
+
+  viewer.showModal();
 }
   // VIDEO GALLERY
 
