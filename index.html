@@ -258,7 +258,30 @@ function renderNotes() {
       }
     };
 
-    card.append(title, content, edit, del);
+    const share = document.createElement("button");
+share.textContent = "📤 Share";
+
+share.onclick = async () => {
+  const text = note.title + "\n\n" + note.content;
+
+  try {
+    if (navigator.share) {
+      await navigator.share({
+        title: note.title,
+        text: text
+      });
+    } else {
+      await navigator.clipboard.writeText(text);
+      alert("Note copied!");
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      alert("Sharing failed.");
+    }
+  }
+};
+
+card.append(title, content, edit, share, del);
     list.appendChild(card);
   });
 }
@@ -422,7 +445,40 @@ async function renderPhotos() {
         }
       };
 
-      card.append(img, name, del);
+      const share = document.createElement("button");
+share.textContent = "📤 Share Photo";
+
+share.onclick = async () => {
+  const file = new File(
+    [photo.file],
+    photo.name,
+    { type: photo.file.type }
+  );
+
+  try {
+    if (navigator.canShare &&
+        navigator.canShare({ files: [file] })) {
+
+      await navigator.share({
+        files: [file]
+      });
+
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = file.name;
+      a.click();
+
+      alert("Share unavailable. Original photo download requested.");
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      alert("Sharing failed.");
+    }
+  }
+};
+
+card.append(img, name, share, del);
       gallery.appendChild(card);
     });
 
@@ -557,7 +613,40 @@ async function renderVideos() {
         }
       };
 
-      card.append(video, name, del);
+      const share = document.createElement("button");
+share.textContent = "📤 Share Video";
+
+share.onclick = async () => {
+  const file = new File(
+    [item.file],
+    item.name,
+    { type: item.file.type }
+  );
+
+  try {
+    if (navigator.canShare &&
+        navigator.canShare({ files: [file] })) {
+
+      await navigator.share({
+        files: [file]
+      });
+
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = file.name;
+      a.click();
+
+      alert("Share unavailable. Original video download requested.");
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      alert("Sharing failed.");
+    }
+  }
+};
+
+card.append(video, name, share, del);
       gallery.appendChild(card);
     });
 
