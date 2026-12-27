@@ -758,7 +758,217 @@ async function renderVideos() {
   });
   }
 
+// DOCUMENT EDITOR
 
+let editingDocId = null;
+
+function openDocuments() {
+  showPage("documents");
+  renderDocuments();
+}
+
+function openDocDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("KingsDocuments", 1);
+
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore("documents", {
+        keyPath: "id",
+        autoIncrement: true
+      });
+    };
+
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function docAction(mode, action) {
+  const db = await openDocDB();
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("documents", mode);
+    const store = tx.objectStore("documents");
+    const req = action(store);
+
+    tx.oncomplete = () => {
+      db.close();
+      resolve(req.result);
+    };
+
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+async function uploadDocuments() {
+  const input = document.getElementById("docInput");
+  const status = document.getElementById("docStatus");
+
+  if (!input.files.length) {
+    alert("Select a document first");
+    return;
+  }
+
+  try {
+    for (const file of input.files) {
+      await docAction("readwrite", store =>
+        store.add({
+          name: file.name,
+          file: file,
+          type: "file"
+        })
+      );
+    }
+
+    input.value = "";
+    status.textContent = "Documents saved successfully!";
+  } catch {
+    status.textContent = "Upload failed. Check storage space.";
+  }
+
+  await renderDocuments();
+}
+
+async function saveTextDocument() {
+  const title = document.getElementById("docTitle").value.trim();
+  const content = document.getElementById("docContent").value;
+
+  if (!title || !content.trim()) {
+    alert("Enter document name and content");
+    return;
+  }
+
+  const doc = {
+    name: title.replace(/\.txt$/i, "") + ".txt",
+    content: content,
+    type: "text"
+  };
+
+  try {
+    if (editingDocId !== null) {
+      doc.id = editingDocId;
+    }
+
+    await docAction("readwrite", store => store.put(doc));
+
+    editingDocId = null;
+    document.getElementById("docTitle").value = "";
+    document.getElementById("docContent").value = "";
+
+    document.getElementById("docStatus").textContent =
+      "Document saved successfully!";
+
+    await renderDocuments();
+  } catch {
+    alert("Could not save document.");
+  }
+}
+
+async function renderDocuments() {
+  const list = document.getElementById("documentList");
+
+  try {
+    const docs = await docAction(
+      "readonly", store => store.getAll()
+    );
+
+    list.innerHTML = "";
+
+    if (!docs.length) {
+      list.textContent = "No documents saved yet.";
+      return;
+    }
+
+    docs.reverse().forEach(doc => {
+      const card = document.createElement("div");
+      card.className = "note-card";
+
+      const name = document.createElement("h3");
+      name.textContent = "📄 " + doc.name;
+      card.appendChild(name);
+
+      function addButton(label, action) {
+        const btn = document.createElement("button");
+        btn.textContent = label;
+        btn.onclick = action;
+        card.appendChild(btn);
+        return btn;
+      }
+
+      if (doc.type === "text") {
+        addButton("✏️ Edit", () => {
+          editingDocId = doc.id;
+          document.getElementById("docTitle").value =
+            doc.name;
+          document.getElementById("docContent").value =
+            doc.content;
+          document.getElementById("docTitle").scrollIntoView();
+        });
+      }
+
+      function getFile() {
+        if (doc.type === "file") return doc.file;
+
+        return new File([doc.content], doc.name, {
+          type: "text/plain"
+        });
+      }
+
+      addButton("📥 Download", () => {
+        const url = URL.createObjectURL(getFile());
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = doc.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      });
+
+      addButton("📤 Share", async () => {
+        const file = getFile();
+
+        try {
+          if (navigator.canShare &&
+              navigator.canShare({files: [file]})) {
+            await navigator.share({files: [file]});
+          } else {
+            alert("Sharing unavailable. Use Download.");
+          }
+        } catch (e) {
+          if (e.name !== "AbortError")
+            alert("Sharing failed.");
+        }
+      });
+
+      const del = addButton("🗑️ Delete", async () => {
+        if (!confirm("Delete this document?")) return;
+
+        try {
+          await docAction("readwrite", store =>
+            store.delete(doc.id)
+          );
+
+          if (editingDocId === doc.id) {
+            editingDocId = null;
+            document.getElementById("docTitle").value = "";
+            document.getElementById("docContent").value = "";
+          }
+
+          await renderDocuments();
+        } catch {
+          alert("Delete failed.");
+        }
+      });
+
+      del.className = "delete";
+      list.appendChild(card);
+    });
+  } catch {
+    list.textContent = "Could not open document storage.";
+  }
+            }
 </script>
 
 </body>
