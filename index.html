@@ -1337,611 +1337,641 @@ async function renderDocuments() {
   draw();
   editor.showModal();
           }
+  
   // KINGS ADVANCED PHOTO EDITOR
 
 function openPhotoEditor(photo, img, viewer) {
 
-  const overlay = document.createElement("div");
+  const editor = document.createElement("dialog");
 
-  overlay.style.cssText = `
-    position:fixed;
-    inset:0;
-    background:#111;
-    color:white;
-    z-index:99999;
-    display:flex;
-    flex-direction:column;
+  editor.style.cssText = `
+    position:fixed; inset:0;
+    width:100%; height:100%;
+    max-width:none; max-height:none;
+    margin:0; padding:0; border:0;
+    background:#101010; color:white;
+    box-sizing:border-box;
+    overflow:hidden;
   `;
 
-  overlay.innerHTML = `
-    <div style="
-      display:flex;
-      justify-content:space-between;
-      align-items:center;
-      padding:12px;
-      background:#222;
-    ">
-      <button id="keClose">✕</button>
-      <b>Photo Editor</b>
-      <button id="keSave">Save</button>
+  editor.innerHTML = `
+    <div style="height:100%;display:flex;flex-direction:column">
+      <div style="display:flex;align-items:center;
+        justify-content:space-between;padding:8px;background:#222">
+        <button id="closeEdit">✕</button>
+        <b>Photo Editor</b>
+        <button id="saveEdit">Save</button>
+      </div>
+
+      <div style="flex:1;min-height:0;display:flex;
+        align-items:center;justify-content:center;
+        overflow:hidden;padding:5px">
+        <canvas id="editCanvas"
+          style="max-width:100%;max-height:100%;
+          touch-action:none;display:block"></canvas>
+      </div>
+
+      <div id="editOptions"
+        style="background:#222;padding:8px;
+        max-height:30vh;overflow:auto"></div>
+
+      <div id="editTools"
+        style="display:flex;overflow-x:auto;
+        background:#191919;padding:5px"></div>
     </div>
-
-    <div id="keArea" style="
-      flex:1;
-      min-height:0;
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      overflow:hidden;
-      padding:8px;
-    ">
-      <canvas id="keCanvas" style="
-        max-width:100%;
-        max-height:100%;
-        touch-action:none;
-        background:#222;
-      "></canvas>
-    </div>
-
-    <div id="keOptions" style="
-      padding:8px;
-      text-align:center;
-      background:#222;
-    "></div>
-
-    <div id="keTools" style="
-      display:flex;
-      overflow-x:auto;
-      gap:10px;
-      padding:12px;
-      background:#191919;
-    "></div>
   `;
 
-  document.body.appendChild(overlay);
+  document.body.appendChild(editor);
 
-  const $ = id => overlay.querySelector("#" + id);
-  const canvas = $("keCanvas");
+  const $ = id => editor.querySelector("#" + id);
+  const canvas = $("editCanvas");
   const ctx = canvas.getContext("2d");
+  const options = $("editOptions");
+  const tools = $("editTools");
 
-  const original = document.createElement("canvas");
-  const work = document.createElement("canvas");
+  const base = document.createElement("canvas");
+  const marks = document.createElement("canvas");
 
-  const wc = work.getContext("2d");
+  const bc = base.getContext("2d");
+  const mc = marks.getContext("2d");
 
   let mode = "view";
-  let drawing = false;
-  let start = null;
-  let last = null;
-  let crop = null;
-  let history = [];
-  let brushSize = 20;
-  let color = "#ffffff";
   let ready = false;
+  let drawing = false;
+  let last = null;
+  let start = null;
+  let crop = null;
+  let texts = [];
+  let selected = -1;
+  let dragging = false;
 
+  let brush = 20;
+  let color = "#ffffff";
   let brightness = 100;
   let contrast = 100;
   let saturation = 100;
   let vignette = 0;
 
-  function copyCanvas(source) {
-    const c = document.createElement("canvas");
-    c.width = source.width;
-    c.height = source.height;
-    c.getContext("2d").drawImage(source, 0, 0);
-    return c;
+  const undo = [];
+
+  function btn(parent, label, action) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.type = "button";
+
+    b.style.cssText = `
+      background:#303030;color:white;
+      padding:10px;margin:4px;border:0;
+      border-radius:8px;font-size:14px;
+      white-space:nowrap;
+    `;
+
+    b.onclick = action;
+    parent.appendChild(b);
+    return b;
+  }
+
+  function copy(c) {
+    const n = document.createElement("canvas");
+    n.width = c.width;
+    n.height = c.height;
+    n.getContext("2d").drawImage(c, 0, 0);
+    return n;
   }
 
   function remember() {
-    history.push(copyCanvas(work));
-    if (history.length > 15) history.shift();
+    undo.push({
+      base: copy(base),
+      marks: copy(marks),
+      texts: texts.map(t => ({...t})),
+      brightness, contrast, saturation, vignette
+    });
+
+    if (undo.length > 5) undo.shift();
   }
 
-  function resetAdjust() {
-    brightness = 100;
-    contrast = 100;
-    saturation = 100;
-    vignette = 0;
+  function font(t) {
+    return `${t.italic ? "italic " : ""}` +
+      `${t.bold ? "bold " : ""}` +
+      `${t.size}px ${t.font}`;
   }
 
-  function render() {
+  function render(guides = true) {
+    if (!ready) return;
 
-    canvas.width = work.width;
-    canvas.height = work.height;
+    const w = base.width;
+    const h = base.height;
 
-    ctx.filter = `
-      brightness(${brightness}%)
-      contrast(${contrast}%)
-      saturate(${saturation}%)
-    `;
+    canvas.width = w;
+    canvas.height = h;
 
-    ctx.drawImage(work, 0, 0);
+    ctx.filter =
+      `brightness(${brightness}%) ` +
+      `contrast(${contrast}%) ` +
+      `saturate(${saturation}%)`;
+
+    ctx.drawImage(base, 0, 0);
     ctx.filter = "none";
 
     if (vignette > 0) {
-
-      const w = canvas.width;
-      const h = canvas.height;
-
       const g = ctx.createRadialGradient(
         w/2, h/2, Math.min(w,h)*0.2,
         w/2, h/2, Math.hypot(w,h)/2
       );
 
       g.addColorStop(0, "transparent");
-      g.addColorStop(
-        1,
-        `rgba(0,0,0,${vignette/100})`
-      );
+      g.addColorStop(1, `rgba(0,0,0,${vignette/100})`);
 
       ctx.fillStyle = g;
       ctx.fillRect(0,0,w,h);
     }
 
-    if (mode === "crop" && crop) {
+    // Drawing layer only
+    ctx.drawImage(marks, 0, 0);
 
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = Math.max(2,canvas.width/250);
+    // Editable text layers
+    texts.forEach((t, i) => {
+      ctx.font = font(t);
+      ctx.fillStyle = t.color;
+      ctx.textBaseline = "top";
 
-      ctx.setLineDash([12,8]);
+      const lines = t.value.split("\n");
 
-      ctx.strokeRect(
-        crop.x,
-        crop.y,
-        crop.w,
-        crop.h
-      );
+      lines.forEach((line, n) => {
+        const y = t.y + n*t.size*1.2;
+        ctx.fillText(line, t.x, y);
 
+        if (t.underline) {
+          ctx.fillRect(
+            t.x, y+t.size,
+            ctx.measureText(line).width,
+            Math.max(1,t.size/18)
+          );
+        }
+      });
+
+      if (guides && mode === "text" && i === selected) {
+        const width = Math.max(
+          ...lines.map(l => ctx.measureText(l).width)
+        );
+
+        ctx.strokeStyle = "gold";
+        ctx.lineWidth = Math.max(2,w/500);
+        ctx.strokeRect(
+          t.x-5,t.y-5,width+10,
+          lines.length*t.size*1.2+10
+        );
+      }
+    });
+
+    if (guides && mode === "crop" && crop) {
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = Math.max(3,w/250);
+      ctx.setLineDash([15,10]);
+      ctx.strokeRect(crop.x,crop.y,crop.w,crop.h);
       ctx.setLineDash([]);
     }
   }
 
-  function commitAdjust() {
-
-    const temp = copyCanvas(canvas);
-
-    work.width = temp.width;
-    work.height = temp.height;
-
-    wc.drawImage(temp,0,0);
-
-    resetAdjust();
-  }
-
-  function transform(type) {
-
-    remember();
-
-    const temp = copyCanvas(work);
-    const w = temp.width;
-    const h = temp.height;
-
-    if (type === "rotate") {
-      work.width = h;
-      work.height = w;
-
-      wc.translate(h,0);
-      wc.rotate(Math.PI/2);
-    }
-
-    if (type === "horizontal") {
-      work.width = w;
-      work.height = h;
-
-      wc.translate(w,0);
-      wc.scale(-1,1);
-    }
-
-    if (type === "vertical") {
-      work.width = w;
-      work.height = h;
-
-      wc.translate(0,h);
-      wc.scale(1,-1);
-    }
-
-    wc.drawImage(temp,0,0);
-    wc.setTransform(1,0,0,1,0,0);
-
-    render();
-  }
-
-  function position(e) {
-
+  function point(e) {
     const r = canvas.getBoundingClientRect();
 
     return {
-      x:(e.clientX-r.left)*canvas.width/r.width,
-      y:(e.clientY-r.top)*canvas.height/r.height
+      x: Math.max(0,Math.min(canvas.width,
+        (e.clientX-r.left)*canvas.width/r.width)),
+      y: Math.max(0,Math.min(canvas.height,
+        (e.clientY-r.top)*canvas.height/r.height))
     };
   }
 
-  function button(parent, label, action) {
+  function slider(label,min,max,value,change) {
+    const row = document.createElement("div");
+    const title = document.createElement("div");
+    const input = document.createElement("input");
 
-    const b = document.createElement("button");
+    title.textContent = label + ": " + value;
+    input.type = "range";
+    input.min = min;
+    input.max = max;
+    input.value = value;
+    input.style.cssText =
+      "width:90%;max-width:none;padding:0;margin:5px";
 
-    b.textContent = label;
-
-    b.style.cssText = `
-      border:0;
-      border-radius:8px;
-      padding:10px 14px;
-      background:#333;
-      color:white;
-      white-space:nowrap;
-      cursor:pointer;
-    `;
-
-    b.onclick = action;
-    parent.appendChild(b);
-
-    return b;
-  }
-
-  function slider(label, min, max, value, fn) {
-
-    const box = document.createElement("div");
-
-    box.innerHTML = `
-      <div>${label}</div>
-      <input type="range"
-        min="${min}"
-        max="${max}"
-        value="${value}"
-        style="width:90%">
-    `;
-
-    box.querySelector("input").oninput = e => {
-      fn(Number(e.target.value));
+    input.oninput = () => {
+      title.textContent = label + ": " + input.value;
+      change(Number(input.value));
+      render();
     };
 
-    $("keOptions").appendChild(box);
+    row.append(title,input);
+    options.appendChild(row);
   }
 
-  function selectMode(next) {
+  function colorPicker(value, change) {
+    const c = document.createElement("input");
+    c.type = "color";
+    c.value = value;
+    c.style.cssText =
+      "width:50px;height:38px;padding:2px;margin:4px";
 
-    if (!ready) return;
+    c.oninput = () => {
+      change(c.value);
+      render();
+    };
 
-    if (mode === "adjust") {
-      commitAdjust();
+    options.appendChild(c);
+  }
+
+  function textSettings() {
+    options.innerHTML = "";
+
+    if (selected < 0 || !texts[selected]) {
+      btn(options,"+ Add Text",addText);
+      return;
     }
 
-    mode = next;
-    crop = null;
+    const t = texts[selected];
 
-    $("keOptions").innerHTML = "";
+    const input = document.createElement("textarea");
+    input.value = t.value;
+    input.style.cssText =
+      "width:90%;min-height:45px;margin:3px";
 
-    render();
+    input.oninput = () => {
+      t.value = input.value;
+      render();
+    };
 
-    if (mode === "crop") {
+    options.appendChild(input);
 
-      $("keOptions").innerHTML =
-        "Photo-வில் drag செய்து crop area select பண்ணு";
+    slider("Text Size",10,Math.max(300,base.width/2),
+      t.size,v => t.size=v);
 
-      button($("keOptions"),"Apply Crop",()=>{
+    colorPicker(t.color,v => t.color=v);
 
-        if (!crop) return;
+    const select = document.createElement("select");
 
-        const x = Math.max(0,crop.x);
-        const y = Math.max(0,crop.y);
+    select.style.cssText =
+      "padding:10px;background:#333;color:white";
 
-        const w = Math.min(
-          crop.w,work.width-x
-        );
+    ["Arial","Georgia","Verdana","Courier New",
+     "Times New Roman","Impact","Trebuchet MS"]
+    .forEach(f => {
+      const o = document.createElement("option");
+      o.value = f;
+      o.textContent = f;
+      select.appendChild(o);
+    });
 
-        const h = Math.min(
-          crop.h,work.height-y
-        );
+    select.value = t.font;
+    select.onchange = () => {
+      t.font = select.value;
+      render();
+    };
 
-        if (w<2 || h<2) return;
+    options.appendChild(select);
 
-        remember();
+    btn(options,"Bold",()=>{
+      t.bold=!t.bold; render();
+    });
 
-        const temp = copyCanvas(work);
+    btn(options,"Italic",()=>{
+      t.italic=!t.italic; render();
+    });
 
-        work.width = Math.round(w);
-        work.height = Math.round(h);
+    btn(options,"Underline",()=>{
+      t.underline=!t.underline; render();
+    });
 
-        wc.drawImage(
-          temp,x,y,w,h,
-          0,0,work.width,work.height
-        );
+    btn(options,"Apply",()=>{
+      selected=-1;
+      mode="view";
+      options.innerHTML="";
+      render();
+    });
 
-        mode = "view";
-        crop = null;
+    btn(options,"+ New Text",addText);
 
-        $("keOptions").innerHTML = "";
-        render();
-      });
-    }
-
-    if (mode === "adjust") {
-
+    btn(options,"Delete Text",()=>{
       remember();
+      texts.splice(selected,1);
+      selected=-1;
+      textSettings();
+      render();
+    });
+  }
 
-      slider("Brightness",0,200,brightness,v=>{
-        brightness=v;
-        render();
-      });
+  function addText() {
+    remember();
 
-      slider("Contrast",0,200,contrast,v=>{
-        contrast=v;
-        render();
-      });
+    texts.push({
+      value:"Text",
+      x:base.width*0.15,
+      y:base.height*0.4,
+      size:Math.max(20,Math.round(base.width/15)),
+      color:"#ffffff",
+      font:"Arial",
+      bold:true,
+      italic:false,
+      underline:false
+    });
 
-      slider("Saturation",0,200,saturation,v=>{
-        saturation=v;
-        render();
-      });
+    selected=texts.length-1;
+    mode="text";
+    textSettings();
+    render();
+  }
 
-      slider("Vignette",0,100,vignette,v=>{
-        vignette=v;
-        render();
-      });
+  function hitText(p) {
+    for (let i=texts.length-1;i>=0;i--) {
+      const t=texts[i];
+      ctx.font=font(t);
 
-      button($("keOptions"),"Apply",()=>{
-        commitAdjust();
-        selectMode("view");
-      });
-    }
-
-    if (mode === "draw" || mode === "erase") {
-
-      slider("Brush Size",1,150,brushSize,v=>{
-        brushSize=v;
-      });
-
-      if (mode === "draw") {
-
-        const picker = document.createElement("input");
-        picker.type = "color";
-        picker.value = color;
-
-        picker.oninput = e => color=e.target.value;
-
-        $("keOptions").appendChild(picker);
-      }
-    }
-
-    if (mode === "text") {
-
-      const input = document.createElement("input");
-
-      input.placeholder = "Enter text";
-      input.style.cssText = `
-        width:60%;
-        padding:10px;
-        border-radius:6px;
-      `;
-
-      $("keOptions").appendChild(input);
-
-      const picker = document.createElement("input");
-      picker.type = "color";
-      picker.value = color;
-
-      picker.oninput = e => color=e.target.value;
-
-      $("keOptions").appendChild(picker);
-
-      $("keOptions").insertAdjacentHTML(
-        "beforeend",
-        "<div>Text type பண்ணிட்டு photo-வில் touch பண்ணு</div>"
+      const lines=t.value.split("\n");
+      const width=Math.max(
+        ...lines.map(l=>ctx.measureText(l).width)
       );
 
-      overlay._textInput = input;
+      if (p.x>=t.x && p.x<=t.x+width &&
+          p.y>=t.y && p.y<=t.y+lines.length*t.size*1.2)
+        return i;
     }
+
+    return -1;
   }
 
-  canvas.addEventListener("pointerdown",e=>{
+  function paint(a,b) {
+    mc.save();
 
+    // Erase only the transparent markup layer.
+    mc.globalCompositeOperation =
+      mode==="erase" ? "destination-out" : "source-over";
+
+    mc.strokeStyle=color;
+    mc.fillStyle=color;
+    mc.lineWidth=brush;
+    mc.lineCap="round";
+    mc.lineJoin="round";
+
+    mc.beginPath();
+    mc.moveTo(a.x,a.y);
+    mc.lineTo(b.x,b.y);
+    mc.stroke();
+
+    mc.beginPath();
+    mc.arc(b.x,b.y,brush/2,0,Math.PI*2);
+    mc.fill();
+
+    mc.restore();
+  }
+
+  canvas.onpointerdown = e => {
     if (!ready) return;
 
     e.preventDefault();
+    const p=point(e);
 
-    const p = position(e);
+    if (mode==="text") {
+      const i=hitText(p);
 
-    if (mode === "text") {
-
-      const value = overlay._textInput?.value;
-
-      if (!value) return;
-
-      remember();
-
-      wc.fillStyle = color;
-      wc.font = `bold ${Math.round(work.width/18)}px Arial`;
-
-      wc.fillText(value,p.x,p.y);
-
-      render();
+      if (i>=0) {
+        remember();
+        selected=i;
+        dragging=true;
+        last=p;
+        canvas.setPointerCapture(e.pointerId);
+        textSettings();
+        render();
+      }
       return;
     }
 
-    if (!["crop","draw","erase"].includes(mode))
-      return;
+    if (!["draw","erase","crop"].includes(mode)) return;
 
     canvas.setPointerCapture(e.pointerId);
+    drawing=true;
+    start=p;
+    last=p;
 
-    drawing = true;
-    start = p;
-    last = p;
-
-    if (mode === "draw" || mode === "erase") {
-
+    if (mode==="draw" || mode==="erase") {
       remember();
-
-      wc.save();
-
-      wc.globalCompositeOperation =
-        mode === "erase"
-        ? "destination-out"
-        : "source-over";
-
-      wc.fillStyle = color;
-
-      wc.beginPath();
-      wc.arc(p.x,p.y,brushSize/2,0,Math.PI*2);
-      wc.fill();
-
-      wc.restore();
-
+      paint(p,p);
       render();
     }
-  });
+  };
 
-  canvas.addEventListener("pointermove",e=>{
-
-    if (!drawing) return;
+  canvas.onpointermove = e => {
+    if (!drawing && !dragging) return;
 
     e.preventDefault();
+    const p=point(e);
 
-    const p = position(e);
+    if (dragging && selected>=0) {
+      const t=texts[selected];
+      t.x+=p.x-last.x;
+      t.y+=p.y-last.y;
+      last=p;
+      render();
+      return;
+    }
 
-    if (mode === "crop") {
-
-      crop = {
+    if (mode==="crop") {
+      crop={
         x:Math.min(start.x,p.x),
         y:Math.min(start.y,p.y),
         w:Math.abs(p.x-start.x),
         h:Math.abs(p.y-start.y)
       };
-
-      render();
-      return;
+    } else {
+      paint(last,p);
     }
 
-    wc.save();
-
-    wc.globalCompositeOperation =
-      mode === "erase"
-      ? "destination-out"
-      : "source-over";
-
-    wc.lineWidth = brushSize;
-    wc.lineCap = "round";
-    wc.lineJoin = "round";
-    wc.strokeStyle = color;
-
-    wc.beginPath();
-    wc.moveTo(last.x,last.y);
-    wc.lineTo(p.x,p.y);
-    wc.stroke();
-
-    wc.restore();
-
-    last = p;
-
+    last=p;
     render();
-  });
+  };
 
-  canvas.addEventListener("pointerup",()=>{
+  canvas.onpointerup = canvas.onpointercancel = () => {
     drawing=false;
-  });
+    dragging=false;
+  };
 
-  canvas.addEventListener("pointercancel",()=>{
-    drawing=false;
-  });
-
-  const tools = $("keTools");
-
-  button(tools,"✂ Crop",()=>selectMode("crop"));
-
-  button(tools,"↻ Rotate",()=>{
-    selectMode("view");
-    transform("rotate");
-  });
-
-  button(tools,"↔ Horizontal",()=>{
-    selectMode("view");
-    transform("horizontal");
-  });
-
-  button(tools,"↕ Vertical",()=>{
-    selectMode("view");
-    transform("vertical");
-  });
-
-  button(tools,"☀ Adjust",()=>selectMode("adjust"));
-
-  button(tools,"✏ Draw",()=>selectMode("draw"));
-
-  button(tools,"T Text",()=>selectMode("text"));
-
-  button(tools,"▱ Eraser",()=>selectMode("erase"));
-
-  button(tools,"↶ Undo",()=>{
-
-    if (!history.length) return;
-
-    mode="view";
+  function choose(next) {
+    if (!ready) return;
+    mode=next;
+    selected=-1;
     crop=null;
-    resetAdjust();
-
-    const prev=history.pop();
-
-    work.width=prev.width;
-    work.height=prev.height;
-
-    wc.drawImage(prev,0,0);
-
-    $("keOptions").innerHTML="";
+    options.innerHTML="";
     render();
+  }
+
+  btn(tools,"✂ Crop",()=>{
+    choose("crop");
+
+    options.textContent="Drag to select crop area";
+
+    btn(options,"Apply Crop",()=>{
+      if (!crop || crop.w<5 || crop.h<5) return;
+
+      remember();
+
+      const x=Math.round(crop.x);
+      const y=Math.round(crop.y);
+      const w=Math.round(crop.w);
+      const h=Math.round(crop.h);
+
+      const oldBase=copy(base);
+      const oldMarks=copy(marks);
+
+      base.width=marks.width=w;
+      base.height=marks.height=h;
+
+      bc.drawImage(oldBase,x,y,w,h,0,0,w,h);
+      mc.drawImage(oldMarks,x,y,w,h,0,0,w,h);
+
+      texts.forEach(t=>{t.x-=x;t.y-=y;});
+      choose("view");
+    });
   });
 
-  $("keClose").onclick=()=>overlay.remove();
+  btn(tools,"☀ Adjust",()=>{
+    choose("adjust");
+    remember();
 
-  $("keSave").onclick=()=>{
+    slider("Brightness",0,200,brightness,v=>brightness=v);
+    slider("Contrast",0,200,contrast,v=>contrast=v);
+    slider("Saturation",0,200,saturation,v=>saturation=v);
+    slider("Vignette",0,100,vignette,v=>vignette=v);
 
+    btn(options,"Apply",()=>choose("view"));
+  });
+
+  btn(tools,"✏ Draw",()=>{
+    choose("draw");
+    slider("Brush Size",1,200,brush,v=>brush=v);
+    colorPicker(color,v=>color=v);
+  });
+
+  btn(tools,"T Text",()=>{
+    choose("text");
+    textSettings();
+  });
+
+  btn(tools,"▱ Eraser",()=>{
+    choose("erase");
+
+    options.textContent="Erase drawing only";
+    slider("Eraser Size",1,200,brush,v=>brush=v);
+
+    btn(options,"Erase Text",()=>{
+      choose("text");
+      options.textContent="Select text to delete";
+      canvas.onpointerdown=eraseText;
+    });
+  });
+
+  function eraseText(e) {
+    const i=hitText(point(e));
+    if (i<0) return;
+
+    remember();
+    texts.splice(i,1);
+    canvas.onpointerdown=normalPointer;
+    choose("view");
+  }
+
+  const normalPointer=canvas.onpointerdown;
+
+  btn(tools,"↶ Undo",()=>{
+    if (!undo.length) return;
+
+    const s=undo.pop();
+
+    base.width=s.base.width;
+    base.height=s.base.height;
+    marks.width=s.marks.width;
+    marks.height=s.marks.height;
+
+    bc.drawImage(s.base,0,0);
+    mc.drawImage(s.marks,0,0);
+
+    texts=s.texts;
+    brightness=s.brightness;
+    contrast=s.contrast;
+    saturation=s.saturation;
+    vignette=s.vignette;
+
+    canvas.onpointerdown=normalPointer;
+    choose("view");
+  });
+
+  $("closeEdit").onclick=()=>editor.close();
+
+  editor.onclose=()=>editor.remove();
+
+  $("saveEdit").onclick=async()=>{
     if (!ready) return;
 
-    if (mode==="crop") {
-      mode="view";
-      crop=null;
+    const save=$("saveEdit");
+    save.disabled=true;
+
+    try {
+      render(false);
+
+      const blob=await new Promise(resolve=>
+        canvas.toBlob(resolve,"image/png")
+      );
+
+      if (!blob) throw new Error("Export failed");
+
+      const name=photo.name.replace(/\.[^.]+$/,"")+".png";
+      const file=new File([blob],name,{type:"image/png"});
+
+      // Update existing photo in Kings IndexedDB.
+      const updated={...photo,name,file};
+
+      await photoAction("readwrite",store=>
+        store.put(updated)
+      );
+
+      Object.assign(photo,updated);
+
+      editor.close();
+      viewer.close();
+
+      await renderPhotos();
+      alert("Photo saved in Kings gallery!");
+
+    } catch(error) {
+      alert("Save failed. Check storage space.");
+      save.disabled=false;
       render();
     }
-
-    const result=canvas.toDataURL("image/png");
-
-    if (img) img.src=result;
-
-    const a=document.createElement("a");
-
-    a.href=result;
-    a.download="Kings-edited-"+Date.now()+".png";
-
-    a.click();
-
-    overlay.remove();
   };
 
   const source=new Image();
 
   source.onload=()=>{
+    if (!editor.isConnected) return;
 
-    work.width=source.naturalWidth;
-    work.height=source.naturalHeight;
+    base.width=marks.width=source.naturalWidth;
+    base.height=marks.height=source.naturalHeight;
 
-    wc.drawImage(source,0,0);
-
-    original.width=work.width;
-    original.height=work.height;
-
-    original.getContext("2d").drawImage(work,0,0);
-
+    bc.drawImage(source,0,0);
     ready=true;
     render();
   };
 
   source.onerror=()=>{
     alert("Photo load failed");
-    overlay.remove();
+    editor.close();
   };
 
   source.src=img.currentSrc || img.src;
-      }
-  </script>
-
+  editor.showModal();
+  }
+      
+                      
+  </script>                        
 </body>
 </html>
 
