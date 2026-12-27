@@ -40,10 +40,29 @@ button {
 <main>
   <h1>Welcome to Kings</h1>
   <p>My Personal Workspace</p>
-  <button onclick="alert('Kings App is working!')">
-    Get Started
-  </button>
+  <button onclick="document.getElementById('dashboard').style.display='block'; this.parentElement.style.display='none';">
+  Get Started
+</button>
 </main>
+<div id="dashboard" style="display:none;">
+  <h1>👑 Kings Dashboard</h1>
+  <p>My Personal Workspace</p>
 
+  <button onclick="alert('Notes coming soon')">
+    📝 Notes
+  </button>
+
+  <button onclick="alert('Photos coming soon')">
+    📸 Photos
+  </button>
+
+  <button onclick="alert('Videos coming soon')">
+    🎥 Videos
+  </button>
+
+  <button onclick="location.reload()">
+    🏠 Home
+  </button>
+</div>
 </body>
 </html>
