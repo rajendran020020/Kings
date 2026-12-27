@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kings</title>
 
 <style>
@@ -54,18 +54,28 @@ textarea {
   min-height: 120px;
 }
 
-.note-card {
+.note-card, .photo-card {
   background: #202020;
   padding: 18px;
   margin: 15px auto;
   max-width: 400px;
   border-radius: 12px;
-  text-align: left;
   overflow-wrap: anywhere;
+}
+
+.note-card {
+  text-align: left;
 }
 
 .note-card h3 {
   color: gold;
+}
+
+.photo-card img {
+  width: 100%;
+  max-height: 400px;
+  object-fit: contain;
+  border-radius: 10px;
 }
 
 .delete {
@@ -97,9 +107,7 @@ textarea {
 
   <button onclick="openNotes()">📝 Notes</button>
 
-  <button onclick="alert('Photos coming soon')">
-    📸 Photos
-  </button>
+  <button onclick="openPhotos()">📸 Photos</button>
 
   <button onclick="alert('Videos coming soon')">
     🎥 Videos
@@ -118,8 +126,7 @@ textarea {
       placeholder="Enter note title" required>
 
     <textarea id="noteContent"
-      placeholder="Write your note..." required>
-    </textarea>
+      placeholder="Write your note..." required></textarea>
 
     <br>
     <button type="submit">💾 Save Note</button>
@@ -133,19 +140,44 @@ textarea {
   </button>
 </section>
 
+<section id="photos" hidden>
+  <h1>📸 My Photos</h1>
+
+  <input type="file" id="photoInput"
+    accept="image/*" multiple>
+
+  <button onclick="uploadPhotos()">
+    📤 Upload Photos
+  </button>
+
+  <p id="photoStatus"></p>
+
+  <h2>Photo Gallery</h2>
+  <div id="photoGallery"></div>
+
+  <button onclick="showPage('dashboard')">
+    ⬅ Back to Dashboard
+  </button>
+</section>
+
 <script>
 const storageKey = "kings-notes";
 let editingId = null;
 
 function showPage(page) {
-  ["home", "dashboard", "notes"].forEach(id => {
-    document.getElementById(id).hidden = id !== page;
+  ["home", "dashboard", "notes", "photos"]
+  .forEach(id => {
+    document.getElementById(id).hidden =
+      id !== page;
   });
+  window.scrollTo(0, 0);
 }
 
 function getNotes() {
   try {
-    return JSON.parse(localStorage.getItem(storageKey)) || [];
+    return JSON.parse(
+      localStorage.getItem(storageKey)
+    ) || [];
   } catch {
     return [];
   }
@@ -184,19 +216,24 @@ function renderNotes() {
     edit.textContent = "✏️ Edit";
     edit.onclick = () => {
       editingId = index;
-      document.getElementById("noteTitle").value = note.title;
-      document.getElementById("noteContent").value = note.content;
+      document.getElementById("noteTitle").value =
+        note.title;
+      document.getElementById("noteContent").value =
+        note.content;
       window.scrollTo(0, 0);
     };
 
     const del = document.createElement("button");
     del.textContent = "🗑️ Delete";
     del.className = "delete";
+
     del.onclick = () => {
       if (confirm("Delete this note?")) {
         const current = getNotes();
         current.splice(index, 1);
-        localStorage.setItem(storageKey, JSON.stringify(current));
+        localStorage.setItem(
+          storageKey, JSON.stringify(current)
+        );
         editingId = null;
         document.getElementById("noteForm").reset();
         renderNotes();
@@ -212,8 +249,10 @@ document.getElementById("noteForm")
 .addEventListener("submit", function(e) {
   e.preventDefault();
 
-  const title = document.getElementById("noteTitle").value.trim();
-  const content = document.getElementById("noteContent").value.trim();
+  const title =
+    document.getElementById("noteTitle").value.trim();
+  const content =
+    document.getElementById("noteContent").value.trim();
 
   if (!title || !content) return;
 
@@ -225,13 +264,154 @@ document.getElementById("noteForm")
     notes.push({ title, content });
   }
 
-  localStorage.setItem(storageKey, JSON.stringify(notes));
+  localStorage.setItem(
+    storageKey, JSON.stringify(notes)
+  );
 
   editingId = null;
   this.reset();
   renderNotes();
   alert("Note saved successfully!");
 });
+
+// PHOTO GALLERY - IndexedDB
+
+function openPhotoDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("KingsPhotos", 1);
+
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("photos", {
+        keyPath: "id",
+        autoIncrement: true
+      });
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function photoAction(mode, action) {
+  const db = await openPhotoDB();
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("photos", mode);
+    const store = tx.objectStore("photos");
+    const request = action(store);
+
+    tx.oncomplete = () => {
+      const result = request.result;
+      db.close();
+      resolve(result);
+    };
+
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error || new Error("Storage failed"));
+    };
+  });
+}
+
+function openPhotos() {
+  showPage("photos");
+  renderPhotos();
+}
+
+async function uploadPhotos() {
+  const input = document.getElementById("photoInput");
+  const status = document.getElementById("photoStatus");
+  const files = Array.from(input.files);
+
+  if (!files.length) {
+    alert("Select a photo first");
+    return;
+  }
+
+  try {
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) continue;
+
+      await photoAction("readwrite", store =>
+        store.add({
+          name: file.name,
+          file: file
+        })
+      );
+    }
+
+    input.value = "";
+    status.textContent = "Photos saved successfully!";
+    await renderPhotos();
+
+  } catch (error) {
+    status.textContent =
+      "Upload failed. Check browser storage space.";
+  }
+}
+
+let photoURLs = [];
+
+async function renderPhotos() {
+  const gallery = document.getElementById("photoGallery");
+
+  try {
+    const photos = await photoAction(
+      "readonly", store => store.getAll()
+    );
+
+    gallery.innerHTML = "";
+    photoURLs.forEach(url => URL.revokeObjectURL(url));
+    photoURLs = [];
+
+    if (!photos.length) {
+      gallery.textContent = "No photos uploaded yet.";
+      return;
+    }
+
+    photos.reverse().forEach(photo => {
+      const card = document.createElement("div");
+      card.className = "photo-card";
+
+      const img = document.createElement("img");
+      const url = URL.createObjectURL(photo.file);
+      photoURLs.push(url);
+      img.src = url;
+      img.alt = photo.name;
+
+      const name = document.createElement("p");
+      name.textContent = photo.name;
+
+      const del = document.createElement("button");
+      del.textContent = "🗑️ Delete";
+      del.className = "delete";
+
+      del.onclick = async () => {
+        if (confirm("Delete this photo?")) {
+          try {
+            await photoAction(
+              "readwrite", store => store.delete(photo.id)
+            );
+            await renderPhotos();
+          } catch {
+            alert("Could not delete photo.");
+          }
+        }
+      };
+
+      card.append(img, name, del);
+      gallery.appendChild(card);
+    });
+
+  } catch {
+    gallery.textContent = "Could not open photo storage.";
+  }
+}
 </script>
 
 </body>
