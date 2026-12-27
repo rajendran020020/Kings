@@ -180,12 +180,44 @@ textarea {
     ⬅ Back to Dashboard
   </button>
 </section>
+  <section id="documents" hidden>
+  <h1>📂 My Documents</h1>
+
+  <input type="file" id="docInput"
+    accept=".txt,.pdf,.doc,.docx,.xls,.xlsx"
+    multiple>
+
+  <button onclick="uploadDocuments()">
+    📤 Upload Documents
+  </button>
+
+  <p id="docStatus"></p>
+
+  <h2>✏️ Text Editor</h2>
+
+  <input id="docTitle" placeholder="Document name">
+
+  <textarea id="docContent"
+    placeholder="Write or edit your document..."
+    style="min-height:250px"></textarea>
+
+  <button onclick="saveTextDocument()">
+    💾 Save Document
+  </button>
+
+  <h2>Saved Documents</h2>
+  <div id="documentList"></div>
+
+  <button onclick="showPage('dashboard')">
+    ⬅ Back to Dashboard
+  </button>
+  </section>
 <script>
 const storageKey = "kings-notes";
 let editingId = null;
 
 function showPage(page) {
-  ["home", "dashboard", "notes", "photos", "videos"]
+  ["home", "dashboard", "notes", "photos", "videos", "documents"]
   .forEach(id => {
     document.getElementById(id).hidden =
       id !== page;
