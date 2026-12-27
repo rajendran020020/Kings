@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Kings</title>
+
 <style>
 body {
   margin: 0;
@@ -12,6 +13,7 @@ body {
   font-family: Arial, sans-serif;
   text-align: center;
 }
+
 header {
   background: #202020;
   padding: 20px;
@@ -19,9 +21,11 @@ header {
   font-size: 28px;
   font-weight: bold;
 }
-main {
+
+main, section {
   padding: 30px 20px;
 }
+
 button {
   background: gold;
   color: black;
@@ -30,27 +34,68 @@ button {
   border-radius: 12px;
   font-size: 18px;
   cursor: pointer;
+  margin: 8px;
+}
+
+input, textarea {
+  width: 100%;
+  max-width: 400px;
+  box-sizing: border-box;
+  padding: 14px;
+  margin: 10px 0;
+  border-radius: 10px;
+  border: 1px solid #555;
+  background: #202020;
+  color: white;
+  font-size: 16px;
+}
+
+textarea {
+  min-height: 120px;
+}
+
+.note-card {
+  background: #202020;
+  padding: 18px;
+  margin: 15px auto;
+  max-width: 400px;
+  border-radius: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.note-card h3 {
+  color: gold;
+}
+
+.delete {
+  background: #e74c3c;
+  color: white;
+}
+
+[hidden] {
+  display: none !important;
 }
 </style>
 </head>
+
 <body>
 
 <header>👑 KINGS</header>
 
-<main>
+<main id="home">
   <h1>Welcome to Kings</h1>
   <p>My Personal Workspace</p>
-  <button onclick="document.getElementById('dashboard').style.display='block'; this.parentElement.style.display='none';">
-  Get Started
-</button>
+  <button onclick="showPage('dashboard')">
+    Get Started
+  </button>
 </main>
-<div id="dashboard" style="display:none;">
+
+<section id="dashboard" hidden>
   <h1>👑 Kings Dashboard</h1>
   <p>My Personal Workspace</p>
 
-  <button onclick="alert('Notes coming soon')">
-    📝 Notes
-  </button>
+  <button onclick="openNotes()">📝 Notes</button>
 
   <button onclick="alert('Photos coming soon')">
     📸 Photos
@@ -60,9 +105,134 @@ button {
     🎥 Videos
   </button>
 
-  <button onclick="location.reload()">
+  <button onclick="showPage('home')">
     🏠 Home
   </button>
-</div>
+</section>
+
+<section id="notes" hidden>
+  <h1>📝 My Notes</h1>
+
+  <form id="noteForm">
+    <input id="noteTitle"
+      placeholder="Enter note title" required>
+
+    <textarea id="noteContent"
+      placeholder="Write your note..." required>
+    </textarea>
+
+    <br>
+    <button type="submit">💾 Save Note</button>
+  </form>
+
+  <h2>Saved Notes</h2>
+  <div id="notesList"></div>
+
+  <button onclick="showPage('dashboard')">
+    ⬅ Back to Dashboard
+  </button>
+</section>
+
+<script>
+const storageKey = "kings-notes";
+let editingId = null;
+
+function showPage(page) {
+  ["home", "dashboard", "notes"].forEach(id => {
+    document.getElementById(id).hidden = id !== page;
+  });
+}
+
+function getNotes() {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function openNotes() {
+  showPage("notes");
+  editingId = null;
+  document.getElementById("noteForm").reset();
+  renderNotes();
+}
+
+function renderNotes() {
+  const list = document.getElementById("notesList");
+  list.innerHTML = "";
+
+  const notes = getNotes();
+
+  if (!notes.length) {
+    list.textContent = "No notes saved yet.";
+    return;
+  }
+
+  notes.forEach((note, index) => {
+    const card = document.createElement("div");
+    card.className = "note-card";
+
+    const title = document.createElement("h3");
+    title.textContent = note.title;
+
+    const content = document.createElement("p");
+    content.textContent = note.content;
+    content.style.whiteSpace = "pre-wrap";
+
+    const edit = document.createElement("button");
+    edit.textContent = "✏️ Edit";
+    edit.onclick = () => {
+      editingId = index;
+      document.getElementById("noteTitle").value = note.title;
+      document.getElementById("noteContent").value = note.content;
+      window.scrollTo(0, 0);
+    };
+
+    const del = document.createElement("button");
+    del.textContent = "🗑️ Delete";
+    del.className = "delete";
+    del.onclick = () => {
+      if (confirm("Delete this note?")) {
+        const current = getNotes();
+        current.splice(index, 1);
+        localStorage.setItem(storageKey, JSON.stringify(current));
+        editingId = null;
+        document.getElementById("noteForm").reset();
+        renderNotes();
+      }
+    };
+
+    card.append(title, content, edit, del);
+    list.appendChild(card);
+  });
+}
+
+document.getElementById("noteForm")
+.addEventListener("submit", function(e) {
+  e.preventDefault();
+
+  const title = document.getElementById("noteTitle").value.trim();
+  const content = document.getElementById("noteContent").value.trim();
+
+  if (!title || !content) return;
+
+  const notes = getNotes();
+
+  if (editingId !== null) {
+    notes[editingId] = { title, content };
+  } else {
+    notes.push({ title, content });
+  }
+
+  localStorage.setItem(storageKey, JSON.stringify(notes));
+
+  editingId = null;
+  this.reset();
+  renderNotes();
+  alert("Note saved successfully!");
+});
+</script>
+
 </body>
 </html>
