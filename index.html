@@ -1341,750 +1341,610 @@ async function renderDocuments() {
 
 function openPhotoEditor(photo, img, viewer) {
 
-  const editor = document.createElement("dialog");
+  const overlay = document.createElement("div");
 
-  editor.style.cssText = `
+  overlay.style.cssText = `
     position:fixed;
     inset:0;
-    width:100%;
-    height:100%;
-    max-width:none;
-    max-height:none;
-    margin:0;
-    padding:10px;
-    box-sizing:border-box;
-    background:#101010;
+    background:#111;
     color:white;
-    border:none;
-    overflow:auto;
+    z-index:99999;
+    display:flex;
+    flex-direction:column;
   `;
 
-  editor.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <button id="peCancel">✕ Cancel</button>
-      <b style="color:gold">Photo Editor</b>
-      <button id="peSave">💾 Save</button>
+  overlay.innerHTML = `
+    <div style="
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      padding:12px;
+      background:#222;
+    ">
+      <button id="keClose">✕</button>
+      <b>Photo Editor</b>
+      <button id="keSave">Save</button>
     </div>
 
-    <div style="position:relative;max-width:700px;margin:auto">
-      <canvas id="peCanvas"
-        style="width:100%;max-height:45vh;object-fit:contain;
-        background:black;touch-action:none">
-      </canvas>
+    <div id="keArea" style="
+      flex:1;
+      min-height:0;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      overflow:hidden;
+      padding:8px;
+    ">
+      <canvas id="keCanvas" style="
+        max-width:100%;
+        max-height:100%;
+        touch-action:none;
+        background:#222;
+      "></canvas>
     </div>
 
-    <div style="display:flex;overflow-x:auto;gap:5px">
-      <button data-tab="crop">✂ Crop</button>
-      <button data-tab="adjust">🎚 Adjust</button>
-      <button data-tab="markup">🖊 Markup</button>
-      <button data-tab="vignette">🌑 Vignette</button>
-    </div>
+    <div id="keOptions" style="
+      padding:8px;
+      text-align:center;
+      background:#222;
+    "></div>
 
-    <div id="peCrop">
-      <p>Drag on the photo to select crop area.</p>
-      <button data-ratio="free">Free</button>
-      <button data-ratio="1">1:1</button>
-      <button data-ratio="0.75">3:4</button>
-      <button data-ratio="1.7778">16:9</button>
-      <button id="peApplyCrop">Apply Crop</button>
-
-      <p>Rotate</p>
-      <button id="peLeft">↶ 90°</button>
-      <button id="peRight">↷ 90°</button>
-      <div id="peRotate"></div>
-      <div id="peVertical"></div>
-      <div id="peHorizontal"></div>
-    </div>
-
-    <div id="peAdjust" hidden>
-      <div id="peBrightness"></div>
-      <div id="peContrast"></div>
-      <div id="peSaturation"></div>
-    </div>
-
-    <div id="peMarkup" hidden>
-      <button data-tool="pen">Pen</button>
-      <button data-tool="eraser">Eraser</button>
-      <button data-tool="arrow">Arrow</button>
-      <button data-tool="circle">Circle</button>
-      <button data-tool="rect">Rectangle</button>
-      <button data-tool="text">Text</button>
-
-      <p>Colour</p>
-      <input type="color" id="peColor" value="#ff0000">
-      <div id="peWidth"></div>
-    </div>
-
-    <div id="peVignette" hidden>
-      <div id="peVigAmount"></div>
-    </div>
-
-    <div>
-      <button id="peUndo">↩ Undo</button>
-      <button id="peRedo">↪ Redo</button>
-      <button id="peReset">Reset</button>
-    </div>
+    <div id="keTools" style="
+      display:flex;
+      overflow-x:auto;
+      gap:10px;
+      padding:12px;
+      background:#191919;
+    "></div>
   `;
 
-  document.body.appendChild(editor);
+  document.body.appendChild(overlay);
 
-  const $ = id => editor.querySelector("#" + id);
-  const canvas = $("peCanvas");
+  const $ = id => overlay.querySelector("#" + id);
+  const canvas = $("keCanvas");
   const ctx = canvas.getContext("2d");
 
-  const source = new Image();
-  const url = URL.createObjectURL(photo.file);
+  const original = document.createElement("canvas");
+  const work = document.createElement("canvas");
 
-  let tab = "crop";
-  let tool = "pen";
-  let ratio = 0;
-  let crop = null;
+  const wc = work.getContext("2d");
+
+  let mode = "view";
   let drawing = false;
   let start = null;
-  let active = null;
+  let last = null;
+  let crop = null;
   let history = [];
-  let future = [];
+  let brushSize = 20;
+  let color = "#ffffff";
+  let ready = false;
 
-  const defaults = () => ({
-    rotation:0,
-    vertical:0,
-    horizontal:0,
-    brightness:100,
-    contrast:100,
-    saturation:100,
-    vignette:0,
-    marks:[],
-    crop:{x:0,y:0,w:1,h:1}
-  });
+  let brightness = 100;
+  let contrast = 100;
+  let saturation = 100;
+  let vignette = 0;
 
-  let state = defaults();
-
-  function snapshot() {
-    history.push(JSON.stringify(state));
-    if(history.length > 40) history.shift();
-    future = [];
+  function copyCanvas(source) {
+    const c = document.createElement("canvas");
+    c.width = source.width;
+    c.height = source.height;
+    c.getContext("2d").drawImage(source, 0, 0);
+    return c;
   }
 
-  function slider(id,label,min,max,value,key) {
-
-    const box = $(id);
-
-    const p = document.createElement("p");
-    const range = document.createElement("input");
-
-    p.textContent = label + ": " + value;
-
-    range.type = "range";
-    range.min = min;
-    range.max = max;
-    range.value = value;
-    range.style.width = "90%";
-
-    range.onpointerdown = () => snapshot();
-
-    range.oninput = () => {
-      state[key] = Number(range.value);
-      p.textContent = label + ": " + range.value;
-      render();
-    };
-
-    box.append(p,range);
+  function remember() {
+    history.push(copyCanvas(work));
+    if (history.length > 15) history.shift();
   }
 
-  slider("peRotate","Rotate",-45,45,0,"rotation");
-  slider("peVertical","Vertical",-50,50,0,"vertical");
-  slider("peHorizontal","Horizontal",-50,50,0,"horizontal");
-  slider("peBrightness","Brightness",0,200,100,"brightness");
-  slider("peContrast","Contrast",0,200,100,"contrast");
-  slider("peSaturation","Saturation",0,200,100,"saturation");
-  slider("peVigAmount","Vignette",0,100,0,"vignette");
-
-  const widthRange = document.createElement("input");
-  widthRange.type = "range";
-  widthRange.min = 1;
-  widthRange.max = 30;
-  widthRange.value = 4;
-  $("peWidth").append("Thickness",widthRange);
-
-  // Full resolution rendering surface
-
-  const base = document.createElement("canvas");
-  const bc = base.getContext("2d");
-
-  let quarter = 0;
-
-  function drawMark(c,m,w,h) {
-
-    c.save();
-    c.strokeStyle = m.color;
-    c.fillStyle = m.color;
-    c.lineWidth = m.width;
-    c.lineCap = "round";
-    c.lineJoin = "round";
-
-    const x = m.x*w;
-    const y = m.y*h;
-    const ex = m.ex*w;
-    const ey = m.ey*h;
-
-    if(m.type === "pen") {
-
-      c.beginPath();
-
-      m.points.forEach((p,i) => {
-        if(i === 0) c.moveTo(p.x*w,p.y*h);
-        else c.lineTo(p.x*w,p.y*h);
-      });
-
-      c.stroke();
-
-    } else if(m.type === "rect") {
-
-      c.strokeRect(x,y,ex-x,ey-y);
-
-    } else if(m.type === "circle") {
-
-      c.beginPath();
-      c.ellipse(
-        (x+ex)/2,(y+ey)/2,
-        Math.max(1,Math.abs(ex-x)/2),
-        Math.max(1,Math.abs(ey-y)/2),
-        0,0,Math.PI*2
-      );
-      c.stroke();
-
-    } else if(m.type === "arrow") {
-
-      const a = Math.atan2(ey-y,ex-x);
-      const s = Math.max(12,m.width*4);
-
-      c.beginPath();
-      c.moveTo(x,y);
-      c.lineTo(ex,ey);
-      c.lineTo(
-        ex-s*Math.cos(a-Math.PI/6),
-        ey-s*Math.sin(a-Math.PI/6)
-      );
-      c.moveTo(ex,ey);
-      c.lineTo(
-        ex-s*Math.cos(a+Math.PI/6),
-        ey-s*Math.sin(a+Math.PI/6)
-      );
-      c.stroke();
-
-    } else if(m.type === "text") {
-
-      c.font = `bold ${m.width*6}px Arial`;
-      c.fillText(m.text,x,y);
-    }
-
-    c.restore();
+  function resetAdjust() {
+    brightness = 100;
+    contrast = 100;
+    saturation = 100;
+    vignette = 0;
   }
 
   function render() {
 
-    if(!source.complete || !source.naturalWidth) return;
+    canvas.width = work.width;
+    canvas.height = work.height;
 
-    const sw = source.naturalWidth;
-    const sh = source.naturalHeight;
-
-    const rotated = Math.abs(quarter)%2 === 1;
-
-    const w = rotated ? sh : sw;
-    const h = rotated ? sw : sh;
-
-    base.width = w;
-    base.height = h;
-
-    bc.fillStyle = "black";
-    bc.fillRect(0,0,w,h);
-
-    bc.save();
-    bc.translate(w/2,h/2);
-
-    bc.rotate(
-      (quarter*90+state.rotation)*Math.PI/180
-    );
-
-    const scale = Math.abs(state.rotation) > 0
-      ? 0.72 : 1;
-
-    bc.scale(scale,scale);
-
-    bc.filter = `
-      brightness(${state.brightness}%)
-      contrast(${state.contrast}%)
-      saturate(${state.saturation}%)
+    ctx.filter = `
+      brightness(${brightness}%)
+      contrast(${contrast}%)
+      saturate(${saturation}%)
     `;
 
-    bc.drawImage(source,-sw/2,-sh/2,sw,sh);
-    bc.restore();
+    ctx.drawImage(work, 0, 0);
+    ctx.filter = "none";
 
-    // Perspective adjustment
-    // Row and column based perspective rendering
+    if (vignette > 0) {
 
-    if(state.vertical || state.horizontal) {
+      const w = canvas.width;
+      const h = canvas.height;
 
-      const temp = document.createElement("canvas");
-      temp.width = w;
-      temp.height = h;
-
-      const tc = temp.getContext("2d");
-      tc.drawImage(base,0,0);
-
-      const v = state.vertical/100;
-      const hz = state.horizontal/100;
-
-      bc.clearRect(0,0,w,h);
-
-      const rows = 120;
-
-      for(let i=0;i<rows;i++) {
-
-        const t = i/rows;
-        const factor = 1+v*(t-0.5);
-        const ww = w*factor;
-
-        const shift = hz*w*(t-0.5);
-
-        bc.drawImage(
-          temp,
-          0,t*h,w,h/rows,
-          (w-ww)/2+shift,t*h,
-          ww,h/rows+1
-        );
-      }
-    }
-
-    // Vignette
-
-    if(state.vignette > 0) {
-
-      const g = bc.createRadialGradient(
-        w/2,h/2,Math.min(w,h)*0.18,
-        w/2,h/2,Math.hypot(w,h)/2
+      const g = ctx.createRadialGradient(
+        w/2, h/2, Math.min(w,h)*0.2,
+        w/2, h/2, Math.hypot(w,h)/2
       );
 
-      g.addColorStop(0,"transparent");
-      g.addColorStop(1,
-        `rgba(0,0,0,${state.vignette/100})`
+      g.addColorStop(0, "transparent");
+      g.addColorStop(
+        1,
+        `rgba(0,0,0,${vignette/100})`
       );
 
-      bc.fillStyle = g;
-      bc.fillRect(0,0,w,h);
+      ctx.fillStyle = g;
+      ctx.fillRect(0,0,w,h);
     }
 
-    state.marks.forEach(m =>
-      drawMark(bc,m,w,h)
-    );
+    if (mode === "crop" && crop) {
 
-    if(active) drawMark(bc,active,w,h);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = Math.max(2,canvas.width/250);
 
-    const r = state.crop;
+      ctx.setLineDash([12,8]);
 
-    const cw = Math.max(1,Math.round(w*r.w));
-    const ch = Math.max(1,Math.round(h*r.h));
+      ctx.strokeRect(
+        crop.x,
+        crop.y,
+        crop.w,
+        crop.h
+      );
 
-    canvas.width = cw;
-    canvas.height = ch;
-
-    ctx.drawImage(
-      base,
-      r.x*w,r.y*h,cw,ch,
-      0,0,cw,ch
-    );
-
-    if(crop && tab === "crop") {
-
-      const x = crop.x*cw;
-      const y = crop.y*ch;
-      const ww = crop.w*cw;
-      const hh = crop.h*ch;
-
-      ctx.fillStyle = "rgba(0,0,0,0.5)";
-
-      ctx.fillRect(0,0,cw,y);
-      ctx.fillRect(0,y+hh,cw,ch-y-hh);
-      ctx.fillRect(0,y,x,hh);
-      ctx.fillRect(x+ww,y,cw-x-ww,hh);
-
-      ctx.strokeStyle = "white";
-      ctx.lineWidth = Math.max(2,cw/300);
-      ctx.strokeRect(x,y,ww,hh);
-
-      ctx.beginPath();
-
-      for(let i=1;i<3;i++) {
-        ctx.moveTo(x+ww*i/3,y);
-        ctx.lineTo(x+ww*i/3,y+hh);
-        ctx.moveTo(x,y+hh*i/3);
-        ctx.lineTo(x+ww,y+hh*i/3);
-      }
-
-      ctx.stroke();
+      ctx.setLineDash([]);
     }
   }
 
-  function sync() {
+  function commitAdjust() {
 
-    const keys = {
-      peRotate:"rotation",
-      peVertical:"vertical",
-      peHorizontal:"horizontal",
-      peBrightness:"brightness",
-      peContrast:"contrast",
-      peSaturation:"saturation",
-      peVigAmount:"vignette"
-    };
+    const temp = copyCanvas(canvas);
 
-    Object.entries(keys).forEach(([id,key]) => {
+    work.width = temp.width;
+    work.height = temp.height;
 
-      const box = $(id);
-      const range = box.querySelector("input");
-      const p = box.querySelector("p");
+    wc.drawImage(temp,0,0);
 
-      range.value = state[key];
+    resetAdjust();
+  }
 
-      p.textContent =
-        p.textContent.split(":")[0]+": "+state[key];
-    });
+  function transform(type) {
 
-    crop = null;
-    active = null;
+    remember();
+
+    const temp = copyCanvas(work);
+    const w = temp.width;
+    const h = temp.height;
+
+    if (type === "rotate") {
+      work.width = h;
+      work.height = w;
+
+      wc.translate(h,0);
+      wc.rotate(Math.PI/2);
+    }
+
+    if (type === "horizontal") {
+      work.width = w;
+      work.height = h;
+
+      wc.translate(w,0);
+      wc.scale(-1,1);
+    }
+
+    if (type === "vertical") {
+      work.width = w;
+      work.height = h;
+
+      wc.translate(0,h);
+      wc.scale(1,-1);
+    }
+
+    wc.drawImage(temp,0,0);
+    wc.setTransform(1,0,0,1,0,0);
+
     render();
   }
 
-  // Editor tabs
-
-  editor.querySelectorAll("[data-tab]").forEach(b => {
-
-    b.onclick = () => {
-
-      tab = b.dataset.tab;
-      crop = null;
-
-      ["Crop","Adjust","Markup","Vignette"]
-        .forEach(t => {
-          $("pe"+t).hidden =
-            t.toLowerCase() !== tab;
-        });
-
-      render();
-    };
-  });
-
-  editor.querySelectorAll("[data-tool]").forEach(b => {
-    b.onclick = () => {
-      tool = b.dataset.tool;
-    };
-  });
-
-  editor.querySelectorAll("[data-ratio]").forEach(b => {
-
-    b.onclick = () => {
-
-      ratio = b.dataset.ratio === "free"
-        ? 0 : Number(b.dataset.ratio);
-
-      if(!ratio) {
-        crop = {x:0,y:0,w:1,h:1};
-      } else {
-
-        const current = canvas.width/canvas.height;
-
-        let w = 1;
-        let h = 1;
-
-        if(current > ratio) w = ratio/current;
-        else h = current/ratio;
-
-        crop = {
-          x:(1-w)/2,
-          y:(1-h)/2,
-          w:w,h:h
-        };
-      }
-
-      render();
-    };
-  });
-
-  function point(e) {
+  function position(e) {
 
     const r = canvas.getBoundingClientRect();
 
     return {
-      x:Math.max(0,Math.min(1,
-        (e.clientX-r.left)/r.width)),
-      y:Math.max(0,Math.min(1,
-        (e.clientY-r.top)/r.height))
+      x:(e.clientX-r.left)*canvas.width/r.width,
+      y:(e.clientY-r.top)*canvas.height/r.height
     };
   }
 
-  canvas.onpointerdown = e => {
+  function button(parent, label, action) {
 
-    if(tab !== "crop" && tab !== "markup") return;
+    const b = document.createElement("button");
 
-    e.preventDefault();
-    canvas.setPointerCapture(e.pointerId);
+    b.textContent = label;
 
-    start = point(e);
-    drawing = true;
+    b.style.cssText = `
+      border:0;
+      border-radius:8px;
+      padding:10px 14px;
+      background:#333;
+      color:white;
+      white-space:nowrap;
+      cursor:pointer;
+    `;
 
-    if(tab === "crop") {
-      crop = {x:start.x,y:start.y,w:0,h:0};
-      return;
-    }
+    b.onclick = action;
+    parent.appendChild(b);
 
-    if(tool === "eraser") {
+    return b;
+  }
 
-      snapshot();
-      state.marks.pop();
-      drawing = false;
-      render();
-      return;
-    }
+  function slider(label, min, max, value, fn) {
 
-    snapshot();
+    const box = document.createElement("div");
 
-    const r = state.crop;
+    box.innerHTML = `
+      <div>${label}</div>
+      <input type="range"
+        min="${min}"
+        max="${max}"
+        value="${value}"
+        style="width:90%">
+    `;
 
-    const x = r.x+start.x*r.w;
-    const y = r.y+start.y*r.h;
-
-    active = {
-      type:tool,
-      color:$("peColor").value,
-      width:Number(widthRange.value)*base.width/700,
-      x:x,y:y,ex:x,ey:y,
-      points:[{x:x,y:y}]
+    box.querySelector("input").oninput = e => {
+      fn(Number(e.target.value));
     };
 
-    if(tool === "text") {
+    $("keOptions").appendChild(box);
+  }
 
-      const value = prompt("Enter text");
+  function selectMode(next) {
 
-      if(value) {
-        active.text = value;
-        state.marks.push(active);
+    if (!ready) return;
+
+    if (mode === "adjust") {
+      commitAdjust();
+    }
+
+    mode = next;
+    crop = null;
+
+    $("keOptions").innerHTML = "";
+
+    render();
+
+    if (mode === "crop") {
+
+      $("keOptions").innerHTML =
+        "Photo-வில் drag செய்து crop area select பண்ணு";
+
+      button($("keOptions"),"Apply Crop",()=>{
+
+        if (!crop) return;
+
+        const x = Math.max(0,crop.x);
+        const y = Math.max(0,crop.y);
+
+        const w = Math.min(
+          crop.w,work.width-x
+        );
+
+        const h = Math.min(
+          crop.h,work.height-y
+        );
+
+        if (w<2 || h<2) return;
+
+        remember();
+
+        const temp = copyCanvas(work);
+
+        work.width = Math.round(w);
+        work.height = Math.round(h);
+
+        wc.drawImage(
+          temp,x,y,w,h,
+          0,0,work.width,work.height
+        );
+
+        mode = "view";
+        crop = null;
+
+        $("keOptions").innerHTML = "";
+        render();
+      });
+    }
+
+    if (mode === "adjust") {
+
+      remember();
+
+      slider("Brightness",0,200,brightness,v=>{
+        brightness=v;
+        render();
+      });
+
+      slider("Contrast",0,200,contrast,v=>{
+        contrast=v;
+        render();
+      });
+
+      slider("Saturation",0,200,saturation,v=>{
+        saturation=v;
+        render();
+      });
+
+      slider("Vignette",0,100,vignette,v=>{
+        vignette=v;
+        render();
+      });
+
+      button($("keOptions"),"Apply",()=>{
+        commitAdjust();
+        selectMode("view");
+      });
+    }
+
+    if (mode === "draw" || mode === "erase") {
+
+      slider("Brush Size",1,150,brushSize,v=>{
+        brushSize=v;
+      });
+
+      if (mode === "draw") {
+
+        const picker = document.createElement("input");
+        picker.type = "color";
+        picker.value = color;
+
+        picker.oninput = e => color=e.target.value;
+
+        $("keOptions").appendChild(picker);
       }
+    }
 
-      active = null;
-      drawing = false;
+    if (mode === "text") {
+
+      const input = document.createElement("input");
+
+      input.placeholder = "Enter text";
+      input.style.cssText = `
+        width:60%;
+        padding:10px;
+        border-radius:6px;
+      `;
+
+      $("keOptions").appendChild(input);
+
+      const picker = document.createElement("input");
+      picker.type = "color";
+      picker.value = color;
+
+      picker.oninput = e => color=e.target.value;
+
+      $("keOptions").appendChild(picker);
+
+      $("keOptions").insertAdjacentHTML(
+        "beforeend",
+        "<div>Text type பண்ணிட்டு photo-வில் touch பண்ணு</div>"
+      );
+
+      overlay._textInput = input;
+    }
+  }
+
+  canvas.addEventListener("pointerdown",e=>{
+
+    if (!ready) return;
+
+    e.preventDefault();
+
+    const p = position(e);
+
+    if (mode === "text") {
+
+      const value = overlay._textInput?.value;
+
+      if (!value) return;
+
+      remember();
+
+      wc.fillStyle = color;
+      wc.font = `bold ${Math.round(work.width/18)}px Arial`;
+
+      wc.fillText(value,p.x,p.y);
+
+      render();
+      return;
+    }
+
+    if (!["crop","draw","erase"].includes(mode))
+      return;
+
+    canvas.setPointerCapture(e.pointerId);
+
+    drawing = true;
+    start = p;
+    last = p;
+
+    if (mode === "draw" || mode === "erase") {
+
+      remember();
+
+      wc.save();
+
+      wc.globalCompositeOperation =
+        mode === "erase"
+        ? "destination-out"
+        : "source-over";
+
+      wc.fillStyle = color;
+
+      wc.beginPath();
+      wc.arc(p.x,p.y,brushSize/2,0,Math.PI*2);
+      wc.fill();
+
+      wc.restore();
+
       render();
     }
-  };
+  });
 
-  canvas.onpointermove = e => {
+  canvas.addEventListener("pointermove",e=>{
 
-    if(!drawing) return;
+    if (!drawing) return;
 
-    const p = point(e);
+    e.preventDefault();
 
-    if(tab === "crop") {
+    const p = position(e);
 
-      let w = Math.abs(p.x-start.x);
-      let h = Math.abs(p.y-start.y);
-
-      if(ratio) {
-        h = w*(canvas.width/canvas.height)/ratio;
-
-        if(h > 1) {
-          h = 1;
-          w = h*ratio/(canvas.width/canvas.height);
-        }
-      }
+    if (mode === "crop") {
 
       crop = {
         x:Math.min(start.x,p.x),
         y:Math.min(start.y,p.y),
-        w:w,h:h
+        w:Math.abs(p.x-start.x),
+        h:Math.abs(p.y-start.y)
       };
 
-      crop.w = Math.min(crop.w,1-crop.x);
-      crop.h = Math.min(crop.h,1-crop.y);
-
-    } else if(active) {
-
-      const r = state.crop;
-
-      active.ex = r.x+p.x*r.w;
-      active.ey = r.y+p.y*r.h;
-
-      if(active.type === "pen") {
-        active.points.push({
-          x:active.ex,y:active.ey
-        });
-      }
-    }
-
-    render();
-  };
-
-  canvas.onpointerup = () => {
-
-    if(active) {
-      state.marks.push(active);
-      active = null;
-    }
-
-    drawing = false;
-    render();
-  };
-
-  canvas.onpointercancel = () => {
-    drawing = false;
-    active = null;
-    render();
-  };
-
-  // Apply custom crop
-
-  $("peApplyCrop").onclick = () => {
-
-    if(!crop || crop.w < 0.02 || crop.h < 0.02)
+      render();
       return;
-
-    snapshot();
-
-    const r = state.crop;
-
-    state.crop = {
-      x:r.x+crop.x*r.w,
-      y:r.y+crop.y*r.h,
-      w:crop.w*r.w,
-      h:crop.h*r.h
-    };
-
-    crop = null;
-    render();
-  };
-
-  $("peLeft").onclick = () => {
-    snapshot();
-    quarter--;
-    crop = null;
-    state.crop = {x:0,y:0,w:1,h:1};
-    render();
-  };
-
-  $("peRight").onclick = () => {
-    snapshot();
-    quarter++;
-    crop = null;
-    state.crop = {x:0,y:0,w:1,h:1};
-    render();
-  };
-
-  // Undo / Redo
-
-  $("peUndo").onclick = () => {
-
-    if(!history.length) return;
-
-    future.push(JSON.stringify({state,quarter}));
-
-    const old = JSON.parse(history.pop());
-
-    if(old.state) {
-      state = old.state;
-      quarter = old.quarter;
-    } else {
-      state = old;
     }
 
-    sync();
-  };
+    wc.save();
 
-  $("peRedo").onclick = () => {
+    wc.globalCompositeOperation =
+      mode === "erase"
+      ? "destination-out"
+      : "source-over";
 
-    if(!future.length) return;
+    wc.lineWidth = brushSize;
+    wc.lineCap = "round";
+    wc.lineJoin = "round";
+    wc.strokeStyle = color;
 
-    history.push(JSON.stringify({state,quarter}));
+    wc.beginPath();
+    wc.moveTo(last.x,last.y);
+    wc.lineTo(p.x,p.y);
+    wc.stroke();
 
-    const next = JSON.parse(future.pop());
+    wc.restore();
 
-    state = next.state;
-    quarter = next.quarter;
+    last = p;
 
-    sync();
-  };
-
-  $("peReset").onclick = () => {
-
-    snapshot();
-    state = defaults();
-    quarter = 0;
-    sync();
-  };
-
-  // Cancel without saving
-
-  $("peCancel").onclick = () => editor.close();
-
-  editor.onclose = () => {
-    URL.revokeObjectURL(url);
-    editor.remove();
-  };
-
-  // Save edited photo as a new copy
-
-  $("peSave").onclick = async () => {
-
-    crop = null;
-    active = null;
     render();
+  });
 
-    const save = $("peSave");
-    save.disabled = true;
-    save.textContent = "Saving...";
+  canvas.addEventListener("pointerup",()=>{
+    drawing=false;
+  });
 
-    try {
+  canvas.addEventListener("pointercancel",()=>{
+    drawing=false;
+  });
 
-      const blob = await new Promise(resolve =>
-        canvas.toBlob(resolve,"image/png")
-      );
+  const tools = $("keTools");
 
-      if(!blob) throw new Error("Image export failed");
+  button(tools,"✂ Crop",()=>selectMode("crop"));
 
-      const name =
-        photo.name.replace(/\.[^.]+$/,"")+
-        "_edited_"+Date.now()+".png";
+  button(tools,"↻ Rotate",()=>{
+    selectMode("view");
+    transform("rotate");
+  });
 
-      await photoAction("readwrite",store =>
-        store.add({
-          name:name,
-          file:blob
-        })
-      );
+  button(tools,"↔ Horizontal",()=>{
+    selectMode("view");
+    transform("horizontal");
+  });
 
-      editor.close();
-      viewer.close();
+  button(tools,"↕ Vertical",()=>{
+    selectMode("view");
+    transform("vertical");
+  });
 
-      await renderPhotos();
+  button(tools,"☀ Adjust",()=>selectMode("adjust"));
 
-      alert("Edited photo saved successfully!");
+  button(tools,"✏ Draw",()=>selectMode("draw"));
 
-    } catch(error) {
+  button(tools,"T Text",()=>selectMode("text"));
 
-      alert("Save failed. Check storage space.");
+  button(tools,"▱ Eraser",()=>selectMode("erase"));
 
-      save.disabled = false;
-      save.textContent = "💾 Save";
+  button(tools,"↶ Undo",()=>{
+
+    if (!history.length) return;
+
+    mode="view";
+    crop=null;
+    resetAdjust();
+
+    const prev=history.pop();
+
+    work.width=prev.width;
+    work.height=prev.height;
+
+    wc.drawImage(prev,0,0);
+
+    $("keOptions").innerHTML="";
+    render();
+  });
+
+  $("keClose").onclick=()=>overlay.remove();
+
+  $("keSave").onclick=()=>{
+
+    if (!ready) return;
+
+    if (mode==="crop") {
+      mode="view";
+      crop=null;
+      render();
     }
+
+    const result=canvas.toDataURL("image/png");
+
+    if (img) img.src=result;
+
+    const a=document.createElement("a");
+
+    a.href=result;
+    a.download="Kings-edited-"+Date.now()+".png";
+
+    a.click();
+
+    overlay.remove();
   };
 
-  source.onload = () => render();
+  const source=new Image();
 
-  source.onerror = () => {
-    alert("Could not open photo.");
-    editor.close();
+  source.onload=()=>{
+
+    work.width=source.naturalWidth;
+    work.height=source.naturalHeight;
+
+    wc.drawImage(source,0,0);
+
+    original.width=work.width;
+    original.height=work.height;
+
+    original.getContext("2d").drawImage(work,0,0);
+
+    ready=true;
+    render();
   };
 
-  editor.showModal();
-  source.src = url;
-}
-</script>
+  source.onerror=()=>{
+    alert("Photo load failed");
+    overlay.remove();
+  };
+
+  source.src=img.currentSrc || img.src;
+      }
+  </script>
 
 </body>
 </html>
+
+
+            
+        
