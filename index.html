@@ -818,6 +818,7 @@ async function uploadDocuments() {
         store.add({
           name: file.name,
           file: file,
+          mimeType: file.type,
           type: "file"
         })
       );
@@ -887,7 +888,8 @@ async function renderDocuments() {
       card.className = "note-card";
 
       const name = document.createElement("h3");
-      name.textContent = "📄 " + doc.name;
+      name.textContent =
+  (doc.mimeType?.startsWith("image/") ? "🖼️ " : "📄 ") + doc.name;
       card.appendChild(name);
 
       function addButton(label, action) {
