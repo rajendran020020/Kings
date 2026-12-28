@@ -86,6 +86,29 @@ textarea {
 [hidden] {
   display: none !important;
 }
+  /* KINGS DOCUMENT MANAGER */
+
+#documents {
+  padding: 15px;
+}
+
+.doc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#documents h1 {
+  color: gold;
+  font-size: 24px;
+}
+
+#documentList {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
 </style>
 </head>
 
@@ -2784,7 +2807,198 @@ tools.querySelectorAll("button").forEach(b => {
   editor.showModal();
   }
       
-                      
+    // KINGS DOCUMENT MANAGER JS
+
+let editingDocId = null;
+
+const docDB = new Promise((resolve, reject) => {
+  const request = indexedDB.open("KingsDocumentsDB", 1);
+
+  request.onupgradeneeded = () => {
+    const db = request.result;
+    if (!db.objectStoreNames.contains("documents")) {
+      db.createObjectStore("documents", { keyPath: "id" });
+    }
+  };
+
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+async function docAction(mode, action) {
+  const db = await docDB;
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("documents", mode);
+    const store = tx.objectStore("documents");
+    const request = action(store);
+    let result;
+
+    if (request) {
+      request.onsuccess = () => {
+        result = request.result;
+      };
+    }
+
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+function newDocId() {
+  return Date.now() + "_" + Math.random().toString(36).slice(2);
+}
+
+async function openDocuments() {
+  await renderDocuments();
+}
+
+async function uploadDocuments() {
+  const input = document.getElementById("docInput");
+
+  if (!input.files.length) {
+    input.click();
+    return;
+  }
+
+  for (const file of input.files) {
+    await docAction("readwrite", store => store.put({
+      id: newDocId(),
+      type: "file",
+      name: file.name,
+      mime: file.type,
+      blob: file,
+      date: Date.now()
+    }));
+  }
+
+  input.value = "";
+  await renderDocuments();
+}
+
+async function saveTextDocument() {
+  const title = document.getElementById("docTitle").value.trim();
+  const content = document.getElementById("docContent").value;
+
+  if (!title) {
+    alert("Enter document title");
+    return;
+  }
+
+  await docAction("readwrite", store => store.put({
+    id: editingDocId || newDocId(),
+    type: "text",
+    name: title,
+    content: content,
+    date: Date.now()
+  }));
+
+  editingDocId = null;
+  document.getElementById("docTitle").value = "";
+  document.getElementById("docContent").value = "";
+
+  await renderDocuments();
+}
+
+async function renderDocuments() {
+  const list = document.getElementById("documentList");
+  const docs = await docAction("readonly", store => store.getAll());
+
+  list.replaceChildren();
+
+  docs.sort((a, b) => b.date - a.date);
+
+  for (const doc of docs) {
+    const card = document.createElement("div");
+    card.className = "doc-card";
+
+    const icon = document.createElement("div");
+    icon.textContent = doc.type === "text" ? "📝" : "📄";
+    icon.style.fontSize = "32px";
+
+    const name = document.createElement("p");
+    name.textContent = doc.name;
+    name.style.overflowWrap = "anywhere";
+
+    const menuBtn = document.createElement("button");
+    menuBtn.textContent = "⋮";
+
+    const menu = document.createElement("div");
+    menu.hidden = true;
+
+    menuBtn.onclick = () => {
+      menu.hidden = !menu.hidden;
+    };
+
+    function addAction(label, action) {
+      const btn = document.createElement("button");
+      btn.textContent = label;
+      btn.onclick = async () => {
+        menu.hidden = true;
+        await action();
+      };
+      menu.appendChild(btn);
+    }
+
+    if (doc.type === "text") {
+      addAction("Edit", () => {
+        editingDocId = doc.id;
+        document.getElementById("docTitle").value = doc.name;
+        document.getElementById("docContent").value = doc.content;
+      });
+    }
+
+    addAction("Info", () => {
+      alert(
+        doc.name + "\n" +
+        new Date(doc.date).toLocaleString()
+      );
+    });
+
+    addAction("Download", () => {
+      const blob = doc.type === "file"
+        ? doc.blob
+        : new Blob([doc.content], { type: "text/plain" });
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = doc.type === "text"
+        ? doc.name + ".txt"
+        : doc.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    });
+
+    addAction("Share", async () => {
+      const file = doc.type === "file"
+        ? new File([doc.blob], doc.name, { type: doc.mime })
+        : new File([doc.content], doc.name + ".txt", {
+            type: "text/plain"
+          });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] });
+      } else {
+        alert("Sharing is not supported here. Use Download.");
+      }
+    });
+
+    addAction("Delete", async () => {
+      if (confirm("Delete this document?")) {
+        await docAction("readwrite", store => store.delete(doc.id));
+        await renderDocuments();
+      }
+    });
+
+    card.append(icon, name, menuBtn, menu);
+    list.appendChild(card);
+  }
+}
+
+document.getElementById("docInput")
+  .addEventListener("change", uploadDocuments);                  
   </script>                        
 </body>
 </html>
