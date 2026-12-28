@@ -3853,8 +3853,13 @@ document.getElementById("docInput").hidden = true;
         if (app.id === "notes") openNotes();
       };
 
-      grid.appendChild(button);
-    });
+      button.style.transform =
+  `translate(${app.offsetX || 0}px,
+             ${app.offsetY || 0}px)`;
+
+enableFreeMove(button, app);
+
+grid.appendChild(button);
   }
 
   function editMode(on) {
