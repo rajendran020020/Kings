@@ -764,24 +764,30 @@ async function renderVideos() {
   }
 } 
   
-      function openKingsPlayer(startIndex) {
+     function openKingsPlayer(startIndex) {
 
   let index = startIndex;
   let url = "";
   let zoom = 1;
+  let panX = 0;
+  let panY = 0;
   let brightness = 1;
-  let timer;
-  let tapTimer;
-  let holdTimer;
+  let timer, tapTimer, holdTimer;
   let lastTap = 0;
   let lastSide = "";
   let holding = false;
   let moved = false;
-  let startX = 0;
-  let startY = 0;
   let oldRate = 1;
   let pinchStart = 0;
   let pinchZoom = 1;
+  let pinchX = 0;
+  let pinchY = 0;
+  let startX = 0;
+  let startY = 0;
+  let baseX = 0;
+  let baseY = 0;
+
+  const pointers = new Map();
 
   const player = document.createElement("dialog");
 
@@ -818,6 +824,8 @@ async function renderVideos() {
         height:100%;
         object-fit:contain;
         pointer-events:none;
+        transform-origin:center;
+        will-change:transform;
       }
 
       .kp-overlay {
@@ -890,40 +898,48 @@ async function renderVideos() {
         margin:5px 0;
         accent-color:red;
       }
+
+      .kp-message {
+        position:absolute;
+        top:25%;
+        left:50%;
+        transform:translateX(-50%);
+        color:white;
+        pointer-events:none;
+        font-size:22px;
+        text-shadow:0 1px 5px black;
+      }
     </style>
 
     <div class="kp-layer">
       <video playsinline></video>
     </div>
 
-    <div class="kp-overlay kp-top"
-      style="top:0">
+    <div class="kp-overlay kp-top" style="top:0">
       <button class="kp-back">←</button>
-      <span class="kp-name"
-        style="flex:1;overflow:hidden;
-        text-overflow:ellipsis;white-space:nowrap;
-        text-align:left;padding:0 8px"></span>
+      <span class="kp-name" style="
+        flex:1;overflow:hidden;text-overflow:ellipsis;
+        white-space:nowrap;text-align:left;
+        padding:0 8px"></span>
       <button class="kp-more">⋮</button>
     </div>
 
-    <div class="kp-overlay kp-center"
-      style="top:50%;transform:translateY(-50%);
+    <div class="kp-overlay kp-center" style="
+      top:50%;transform:translateY(-50%);
       justify-content:center;gap:24px">
       <button class="kp-prev">⏮</button>
       <button class="kp-rewind">⏪</button>
-      <button class="kp-play"
-        style="font-size:40px">▶</button>
+      <button class="kp-play" style="font-size:40px">▶</button>
       <button class="kp-forward">⏩</button>
       <button class="kp-next">⏭</button>
     </div>
 
-    <div class="kp-overlay kp-bottom"
-      style="bottom:0;display:block">
+    <div class="kp-overlay kp-bottom" style="bottom:0;display:block">
       <input type="range" class="kp-progress"
         min="0" max="1000" value="0">
 
-      <div style="display:flex;
-        align-items:center;justify-content:space-around">
+      <div style="display:flex;align-items:center;
+        justify-content:space-around">
         <span class="kp-time">0:00</span>
         <button class="kp-bright">☀</button>
         <button class="kp-volume">🔊</button>
@@ -940,19 +956,12 @@ async function renderVideos() {
     </div>
 
     <div class="kp-panel" hidden></div>
-
-    <div class="kp-message" style="
-      position:absolute;top:25%;left:50%;
-      transform:translateX(-50%);
-      color:white;pointer-events:none;
-      font-size:22px;text-shadow:0 1px 5px black"
-      hidden></div>
+    <div class="kp-message" hidden></div>
   `;
 
   document.body.appendChild(player);
 
   const $ = s => player.querySelector(s);
-
   const video = $("video");
   const frame = $(".kp-layer");
   const menu = $(".kp-menu");
@@ -984,36 +993,75 @@ async function renderVideos() {
     const el = $(".kp-message");
     el.textContent = text;
     el.hidden = false;
-
-    setTimeout(() => el.hidden = true, 700);
+    clearTimeout(el.messageTimer);
+    el.messageTimer = setTimeout(() => el.hidden = true, 700);
   }
 
   function formatTime(s) {
     if (!Number.isFinite(s)) return "0:00";
 
-    const m = Math.floor(s / 60);
-    const sec = Math.floor(s % 60);
-
-    return m + ":" + String(sec).padStart(2, "0");
+    return Math.floor(s / 60) + ":" +
+      String(Math.floor(s % 60)).padStart(2, "0");
   }
 
   function seek(seconds) {
     if (!Number.isFinite(video.duration)) return;
 
     video.currentTime = Math.max(
-      0,
-      Math.min(video.duration, video.currentTime + seconds)
+      0, Math.min(video.duration, video.currentTime + seconds)
     );
 
     message(seconds > 0 ? "+10 seconds" : "-10 seconds");
   }
 
   function togglePlay() {
-    if (video.paused) {
-      video.play().catch(() => {});
-    } else {
-      video.pause();
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  }
+
+  // NEW: Zoom and move video in every direction
+
+  function clampPan() {
+    const r = frame.getBoundingClientRect();
+
+    if (!video.videoWidth || !video.videoHeight) return;
+
+    const fit = Math.min(
+      r.width / video.videoWidth,
+      r.height / video.videoHeight
+    );
+
+    const w = video.videoWidth * fit * zoom;
+    const h = video.videoHeight * fit * zoom;
+
+    const limitX = Math.max(0, (w - r.width) / 2);
+    const limitY = Math.max(0, (h - r.height) / 2);
+
+    panX = Math.max(-limitX, Math.min(limitX, panX));
+    panY = Math.max(-limitY, Math.min(limitY, panY));
+  }
+
+  function updateTransform() {
+    clampPan();
+
+    video.style.transform =
+      `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  }
+
+  function setZoom(value) {
+    zoom = Math.max(1, Math.min(4, value));
+
+    if (zoom === 1) {
+      panX = 0;
+      panY = 0;
     }
+
+    updateTransform();
+  }
+
+  function setBrightness(value) {
+    brightness = Math.max(0.2, Math.min(2, value));
+    video.style.filter = `brightness(${brightness})`;
   }
 
   function loadVideo() {
@@ -1028,9 +1076,11 @@ async function renderVideos() {
     video.src = url;
 
     zoom = 1;
+    panX = 0;
+    panY = 0;
     brightness = 1;
 
-    video.style.transform = "scale(1)";
+    video.style.transform = "none";
     video.style.filter = "brightness(1)";
     video.playbackRate = 1;
 
@@ -1042,16 +1092,6 @@ async function renderVideos() {
 
     video.play().catch(() => {});
     showControls();
-  }
-
-  function setZoom(value) {
-    zoom = Math.max(1, Math.min(4, value));
-    video.style.transform = `scale(${zoom})`;
-  }
-
-  function setBrightness(value) {
-    brightness = Math.max(0.2, Math.min(2, value));
-    video.style.filter = `brightness(${brightness})`;
   }
 
   function openPanel(title, min, max, step, value, change) {
@@ -1076,6 +1116,7 @@ async function renderVideos() {
 
     const reset = document.createElement("button");
     reset.textContent = "Reset";
+
     reset.onclick = () => {
       slider.value = 1;
       label.textContent = title + ": 1";
@@ -1084,6 +1125,7 @@ async function renderVideos() {
 
     const close = document.createElement("button");
     close.textContent = "Done";
+
     close.onclick = () => {
       panel.hidden = true;
       showControls();
@@ -1094,7 +1136,6 @@ async function renderVideos() {
   }
 
   $(".kp-back").onclick = () => player.close();
-
   $(".kp-play").onclick = togglePlay;
   $(".kp-rewind").onclick = () => seek(-10);
   $(".kp-forward").onclick = () => seek(10);
@@ -1152,6 +1193,8 @@ async function renderVideos() {
     showControls();
   };
 
+  video.onloadedmetadata = updateTransform;
+
   video.ontimeupdate = () => {
     if (Number.isFinite(video.duration) && video.duration > 0) {
       progress.value = video.currentTime / video.duration * 1000;
@@ -1170,20 +1213,71 @@ async function renderVideos() {
     showControls();
   };
 
-  // Single tap, double tap and long press
+  // NEW: Multi-touch pinch zoom and drag
+
+  function pinchInfo() {
+    const points = Array.from(pointers.values());
+    const a = points[0];
+    const b = points[1];
+
+    return {
+      distance: Math.hypot(a.x - b.x, a.y - b.y),
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2
+    };
+  }
+
+  function stopHold() {
+    clearTimeout(holdTimer);
+
+    if (holding) {
+      video.playbackRate = oldRate;
+      holding = false;
+    }
+  }
 
   frame.onpointerdown = e => {
-    startX = e.clientX;
-    startY = e.clientY;
-    moved = false;
-    holding = false;
+    e.preventDefault();
+
+    pointers.set(e.pointerId, {
+      x:e.clientX,
+      y:e.clientY
+    });
 
     frame.setPointerCapture(e.pointerId);
 
     clearTimeout(holdTimer);
 
+    if (pointers.size === 2) {
+      clearTimeout(tapTimer);
+      lastTap = 0;
+      stopHold();
+
+      const p = pinchInfo();
+
+      pinchStart = Math.max(1, p.distance);
+      pinchZoom = zoom;
+      pinchX = p.x;
+      pinchY = p.y;
+      baseX = panX;
+      baseY = panY;
+      moved = true;
+      return;
+    }
+
+    if (pointers.size !== 1) return;
+
+    startX = e.clientX;
+    startY = e.clientY;
+    baseX = panX;
+    baseY = panY;
+    moved = false;
+    holding = false;
+
+    if (zoom > 1) return;
+
     holdTimer = setTimeout(() => {
-      if (video.paused) return;
+      if (video.paused || pointers.size !== 1) return;
 
       holding = true;
       oldRate = video.playbackRate;
@@ -1195,26 +1289,78 @@ async function renderVideos() {
   };
 
   frame.onpointermove = e => {
-    if (Math.hypot(e.clientX - startX,
-        e.clientY - startY) > 15) {
+    if (!pointers.has(e.pointerId)) return;
+
+    pointers.set(e.pointerId, {
+      x:e.clientX,
+      y:e.clientY
+    });
+
+    if (pointers.size >= 2) {
+      clearTimeout(holdTimer);
+
+      const p = pinchInfo();
+      const r = frame.getBoundingClientRect();
+      const nextZoom = Math.max(
+        1, Math.min(4, pinchZoom * p.distance / pinchStart)
+      );
+
+      const ratio = nextZoom / pinchZoom;
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+
+      zoom = nextZoom;
+
+      panX = p.x - cx - (pinchX - cx - baseX) * ratio;
+      panY = p.y - cy - (pinchY - cy - baseY) * ratio;
+
+      moved = true;
+      updateTransform();
+      message(zoom.toFixed(1) + "×");
+      return;
+    }
+
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    if (Math.hypot(dx, dy) > 8) {
       moved = true;
       clearTimeout(holdTimer);
+      clearTimeout(tapTimer);
+    }
+
+    if (zoom > 1 && moved) {
+      panX = baseX + dx;
+      panY = baseY + dy;
+
+      updateTransform();
     }
   };
 
   frame.onpointerup = e => {
-    clearTimeout(holdTimer);
+    if (!pointers.has(e.pointerId)) return;
 
-    if (holding) {
-      video.playbackRate = oldRate;
-      holding = false;
+    const wasMulti = pointers.size > 1;
+    const wasHolding = holding;
+
+    pointers.delete(e.pointerId);
+    stopHold();
+
+    if (pointers.size === 1) {
+      const p = Array.from(pointers.values())[0];
+
+      startX = p.x;
+      startY = p.y;
+      baseX = panX;
+      baseY = panY;
+      moved = true;
       return;
     }
 
-    if (moved) return;
+    if (wasMulti || moved || wasHolding) return;
 
-    const rect = frame.getBoundingClientRect();
-    const side = e.clientX < rect.left + rect.width / 2
+    const r = frame.getBoundingClientRect();
+    const side = e.clientX < r.left + r.width / 2
       ? "left" : "right";
 
     const now = Date.now();
@@ -1222,7 +1368,6 @@ async function renderVideos() {
     if (now - lastTap < 300 && side === lastSide) {
       clearTimeout(tapTimer);
       lastTap = 0;
-
       seek(side === "left" ? -10 : 10);
       return;
     }
@@ -1233,57 +1378,17 @@ async function renderVideos() {
     clearTimeout(tapTimer);
 
     tapTimer = setTimeout(() => {
-      if ($(".kp-top").hidden) {
-        showControls();
-      } else {
-        hideControls();
-      }
+      if ($(".kp-top").hidden) showControls();
+      else hideControls();
     }, 300);
   };
 
-  frame.onpointercancel = () => {
-    clearTimeout(holdTimer);
-
-    if (holding) {
-      video.playbackRate = oldRate;
-      holding = false;
-    }
-  };
-
-  // Two finger pinch zoom
-
-  frame.addEventListener("touchstart", e => {
-    if (e.touches.length === 2) {
-      clearTimeout(holdTimer);
-
-      pinchStart = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-
-      pinchZoom = zoom;
-      moved = true;
-    }
-  }, {passive:true});
-
-  frame.addEventListener("touchmove", e => {
-    if (e.touches.length !== 2 || !pinchStart) return;
-
-    e.preventDefault();
-
-    const distance = Math.hypot(
-      e.touches[0].clientX - e.touches[1].clientX,
-      e.touches[0].clientY - e.touches[1].clientY
-    );
-
-    setZoom(pinchZoom * distance / pinchStart);
+  frame.onpointercancel = e => {
+    pointers.delete(e.pointerId);
+    stopHold();
     moved = true;
-
-  }, {passive:false});
-
-  frame.addEventListener("touchend", () => {
-    pinchStart = 0;
-  });
+    clearTimeout(tapTimer);
+  };
 
   // Share
 
@@ -1361,10 +1466,23 @@ async function renderVideos() {
     }
   };
 
+  const resize = () => updateTransform();
+
+  window.addEventListener("resize", resize);
+
   player.onclose = () => {
     clearTimeout(timer);
     clearTimeout(tapTimer);
     clearTimeout(holdTimer);
+
+    stopHold();
+    pointers.clear();
+
+    window.removeEventListener("resize", resize);
+
+    video.onplay = null;
+    video.onpause = null;
+    video.ontimeupdate = null;
 
     video.pause();
     video.removeAttribute("src");
@@ -1377,7 +1495,8 @@ async function renderVideos() {
 
   player.showModal();
   loadVideo();
-}
+}  
+  
   // KINGS ADVANCED PHOTO EDITOR
 
 function openPhotoEditor(photo, img, viewer) {
