@@ -327,7 +327,7 @@ const storageKey = "kings-notes";
 let editingId = null;
 
 function showPage(page) {
-  ["home", "dashboard", "notes", "photos", "videos", "documents"]
+  ["home", "notes", "photos", "videos", "documents"]
   .forEach(id => {
     document.getElementById(id).hidden =
       id !== page;
