@@ -2851,7 +2851,14 @@ function newDocId() {
 }
 
 async function openDocuments() {
-  await renderDocuments();
+  showPage("documents");
+
+  try {
+    await renderDocuments();
+  } catch (error) {
+    document.getElementById("docStatus").textContent =
+      "Could not load documents: " + error.message;
+  }
 }
 
 async function uploadDocuments() {
