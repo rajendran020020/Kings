@@ -114,33 +114,23 @@ textarea {
 
 <body>
 
-<header>👑 KINGS</header>
-
 <main id="home">
-  <h1>Welcome to Kings</h1>
-  <p>My Personal Workspace</p>
-  <button onclick="showPage('dashboard')">
-    Get Started
-  </button>
+  <div id="kingHomeIcons"></div>
 </main>
 
-<section id="dashboard" hidden>
-  <h1>👑 Kings Dashboard</h1>
-  <p>My Personal Workspace</p>
+<div id="kingHomeEdit" hidden>
+  <button id="wallpaperEdit">🖼 Wallpaper</button>
+  <button id="iconEdit">✏️ Icon & Name</button>
+  <button id="positionEdit">↔ Position</button>
+  <button id="plusColorEdit">🎨 + Colour</button>
+  <button id="finishHomeEdit">✓ Done</button>
+</div>
 
-  <button onclick="openNotes()">📝 Notes</button>
+<input type="file" id="wallpaperFile"
+       accept="image/*" hidden>
 
-  <button onclick="openPhotos()">📸 Photos</button>
-
-  <button onclick="openVideos()">
-  🎥 Videos
-  </button>
-<button onclick="openDocuments()">
-  📂 Documents
-</button>
-  <button onclick="showPage('home')">
-    🏠 Home
-  </button>
+<input type="file" id="iconFile"
+       accept="image/*" hidden>
 </section>
 
 <section id="notes" hidden>
