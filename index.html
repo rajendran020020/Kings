@@ -1492,7 +1492,9 @@ function showDocumentActions(doc) {
     b.onclick = callback;
     bar.appendChild(b);
   }
-
+action("📂", "Open", () => {
+  openDocumentFile(doc);
+});
   action("✏️", "Edit", () => {
     if (doc.type === "text") {
       editingDocId = doc.id;
@@ -1626,6 +1628,106 @@ function previewDocumentPhoto(doc) {
     URL.revokeObjectURL(url);
     viewer.remove();
     renderDocuments();
+  };
+
+  viewer.showModal();
+}
+  // KINGS DOCUMENT VIEWER
+
+function openDocumentFile(doc) {
+
+  if (isImageDocument(doc)) {
+    previewDocumentPhoto(doc);
+    return;
+  }
+
+  const viewer = document.createElement("dialog");
+
+  viewer.style.cssText = `
+    position:fixed;
+    inset:0;
+    width:100%;
+    height:100%;
+    max-width:none;
+    max-height:none;
+    margin:0;
+    padding:12px;
+    box-sizing:border-box;
+    background:#111;
+    color:white;
+    border:0;
+    z-index:99999;
+  `;
+
+  const back = document.createElement("button");
+  back.textContent = "⬅ Back";
+  back.onclick = () => viewer.close();
+
+  const title = document.createElement("h2");
+  title.textContent = doc.name;
+
+  viewer.append(back, title);
+
+  let url = null;
+
+  if (doc.type === "text") {
+
+    const content = document.createElement("pre");
+
+    content.textContent = doc.content || "";
+
+    content.style.cssText = `
+      white-space:pre-wrap;
+      overflow-wrap:anywhere;
+      font-size:17px;
+      line-height:1.6;
+      padding:15px;
+      background:#222;
+      border-radius:10px;
+    `;
+
+    viewer.appendChild(content);
+
+  } else if (/\.pdf$/i.test(doc.name)) {
+
+    url = URL.createObjectURL(doc.file);
+
+    const frame = document.createElement("iframe");
+
+    frame.src = url;
+
+    frame.style.cssText = `
+      width:100%;
+      height:75vh;
+      border:0;
+      background:white;
+    `;
+
+    viewer.appendChild(frame);
+
+  } else {
+
+    const message = document.createElement("p");
+
+    message.textContent =
+      "This file format requires a compatible document viewer.";
+
+    viewer.appendChild(message);
+  }
+
+  const download = document.createElement("button");
+
+  download.textContent = "📥 Download";
+
+  download.onclick = () => downloadDocument(doc);
+
+  viewer.appendChild(download);
+
+  document.body.appendChild(viewer);
+
+  viewer.onclose = () => {
+    if (url) URL.revokeObjectURL(url);
+    viewer.remove();
   };
 
   viewer.showModal();
