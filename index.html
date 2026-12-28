@@ -2350,7 +2350,274 @@ function openPhotoEditor(photo, img, viewer) {
   save.style.background="#f5c542";
   save.style.color="#111";
   save.disabled=true;
+// KINGS PHOTO EDITOR - NEW LOOK
 
+const newStyle = document.createElement("style");
+
+newStyle.textContent = `
+
+.kings-editor-ui {
+  background:#000 !important;
+}
+
+.kings-editor-ui #transformTools {
+  display:none !important;
+}
+
+.kings-editor-ui #editTools {
+  display:flex !important;
+  flex-wrap:nowrap !important;
+  justify-content:flex-start !important;
+  align-items:center;
+  gap:14px;
+  padding:14px 12px !important;
+  background:#000 !important;
+  overflow-x:auto;
+  scrollbar-width:none;
+}
+
+.kings-editor-ui #editTools::-webkit-scrollbar {
+  display:none;
+}
+
+.kings-editor-ui #editTools button {
+  display:flex !important;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  background:transparent !important;
+  color:#aaa !important;
+  border:0 !important;
+  padding:0 !important;
+  margin:0 !important;
+  min-width:76px;
+  flex-shrink:0;
+  font-size:13px !important;
+}
+
+.kings-tool-icon {
+  width:60px;
+  height:60px;
+  border-radius:50%;
+  background:#292929;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:27px;
+  color:white;
+  margin-bottom:8px;
+}
+
+.kings-tool-label {
+  white-space:nowrap;
+  font-size:13px;
+}
+
+.kings-editor-ui #editTools button.active
+.kings-tool-icon {
+  background:#444;
+  color:#ffd447;
+  box-shadow:0 0 0 2px #ffd447;
+}
+
+.kings-editor-ui #editOptions {
+  background:#000 !important;
+  padding:8px 14px !important;
+  color:white;
+}
+
+.kings-editor-ui #editOptions:empty {
+  display:none;
+}
+
+.kings-editor-ui #editorActions {
+  background:#000 !important;
+  padding:12px 8px !important;
+  border-top:1px solid #222;
+}
+
+.kings-editor-ui #editorActions button {
+  border:0 !important;
+  background:transparent !important;
+  color:#ddd !important;
+  font-size:16px !important;
+  border-radius:24px !important;
+}
+
+.kings-editor-ui #editorActions button:last-child {
+  color:#ffd447 !important;
+}
+
+.kings-adjust-tabs {
+  display:flex;
+  gap:14px;
+  overflow-x:auto;
+  scrollbar-width:none;
+  padding:8px 0;
+}
+
+.kings-adjust-tabs button {
+  flex-shrink:0;
+  background:#292929 !important;
+  color:white !important;
+  border-radius:50% !important;
+  width:58px;
+  height:58px;
+  padding:0 !important;
+  font-size:23px !important;
+}
+
+.kings-adjust-tabs button.active {
+  background:#555 !important;
+  color:#ffd447 !important;
+}
+
+.kings-editor-ui input[type=range] {
+  width:100% !important;
+  max-width:none !important;
+  accent-color:#ffd447;
+}
+
+.kings-editor-ui #editCanvas {
+  touch-action:none;
+}
+
+`;
+
+editor.appendChild(newStyle);
+
+editor.classList.add("kings-editor-ui");
+
+
+// Move all tools into one swipe menu
+
+const oldTools = Array.from(
+  transformTools.querySelectorAll("button")
+);
+
+oldTools.reverse().forEach(b => {
+  tools.prepend(b);
+});
+
+
+// Round tool icons
+
+const toolIcons = [
+  ["Rotate", "↻", "Rotate"],
+  ["↔ Mirror", "↔", "Mirror"],
+  ["↕ Mirror", "↕", "Flip"],
+  ["Crop", "✂", "Crop"],
+  ["Adjust", "☀", "Adjust"],
+  ["Vertical", "↕", "Vertical"],
+  ["Horizontal", "↔", "Horizontal"],
+  ["Draw", "✎", "Draw"],
+  ["Text", "T", "Text"],
+  ["Eraser", "▱", "Eraser"],
+  ["Undo", "↶", "Undo"]
+];
+
+tools.querySelectorAll("button").forEach(b => {
+
+  const oldLabel = b.textContent;
+
+  const item = toolIcons.find(
+    x => oldLabel.includes(x[0])
+  );
+
+  if (!item) return;
+
+  b.innerHTML = "";
+
+  const icon = document.createElement("span");
+  icon.className = "kings-tool-icon";
+  icon.textContent = item[1];
+
+  const label = document.createElement("span");
+  label.className = "kings-tool-label";
+  label.textContent = item[2];
+
+  b.append(icon, label);
+
+  b.addEventListener("click", () => {
+
+    tools.querySelectorAll("button")
+      .forEach(x => x.classList.remove("active"));
+
+    b.classList.add("active");
+
+  });
+
+});
+
+
+// Advanced Adjust panel appearance
+
+function improveAdjustLook() {
+
+  if (mode !== "adjust") return;
+
+  if (options.querySelector(".kings-adjust-tabs"))
+    return;
+
+  const rows = Array.from(options.children)
+    .filter(el => el.querySelector('input[type="range"]'));
+
+  if (!rows.length) return;
+
+  const tabs = document.createElement("div");
+  tabs.className = "kings-adjust-tabs";
+
+  const symbols = ["◒", "☀", "◐", "◉", "◑", "◌"];
+
+  rows.forEach((row, i) => {
+
+    const title = row.firstElementChild;
+    const name = title.textContent.split(":")[0];
+
+    const b = document.createElement("button");
+
+    b.type = "button";
+    b.textContent = symbols[i] || "◉";
+    b.title = name;
+
+    row.style.display = i === 0 ? "block" : "none";
+
+    if (i === 0) b.classList.add("active");
+
+    b.onclick = () => {
+
+      rows.forEach(r => r.style.display = "none");
+
+      tabs.querySelectorAll("button")
+        .forEach(x => x.classList.remove("active"));
+
+      row.style.display = "block";
+      b.classList.add("active");
+
+    };
+
+    tabs.appendChild(b);
+
+  });
+
+  options.prepend(tabs);
+
+}
+
+
+// Apply new look whenever Adjust opens
+
+tools.querySelectorAll("button").forEach(b => {
+
+  if (b.textContent.includes("Adjust")) {
+
+    b.addEventListener("click", () => {
+      improveAdjustLook();
+    });
+
+  }
+
+});
   const source=new Image();
 
   source.onload=()=>{
