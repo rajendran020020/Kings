@@ -3005,7 +3005,521 @@ async function renderDocuments() {
 }
 
 document.getElementById("docInput")
-  .addEventListener("change", uploadDocuments);                  
+  .addEventListener("change", uploadDocuments);   
+  // KINGS NEW FILE MANAGER
+
+const managerStyle = document.createElement("style");
+
+managerStyle.textContent = `
+.kings-fab {
+  position:fixed;
+  bottom:20px;
+  width:44px;
+  height:44px;
+  padding:0;
+  border-radius:50%;
+  z-index:1000;
+  font-size:22px;
+  margin:0;
+  background:gold;
+  color:black;
+}
+
+#kingsPlus {
+  left:50%;
+  transform:translateX(-50%);
+}
+
+#kingsBack {
+  right:15px;
+}
+
+#kingsMenu {
+  position:fixed;
+  top:75px;
+  right:15px;
+  background:#252525;
+  border:1px solid #555;
+  border-radius:12px;
+  z-index:2000;
+  padding:8px;
+  text-align:left;
+}
+
+#kingsMenu button {
+  display:block;
+  width:100%;
+  background:transparent;
+  color:white;
+  text-align:left;
+  font-size:15px;
+  margin:0;
+  padding:12px;
+}
+
+.kings-file {
+  background:#202020;
+  padding:12px;
+  border-radius:10px;
+  cursor:pointer;
+  min-width:0;
+  text-align:left;
+  color:white;
+}
+
+.kings-file-name {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  display:block;
+}
+
+.kings-file img {
+  width:100%;
+  max-height:140px;
+  object-fit:cover;
+  border-radius:8px;
+}
+
+.kings-more {
+  position:absolute;
+  right:8px;
+  top:8px;
+  background:transparent;
+  color:gold;
+  padding:5px;
+  margin:0;
+}
+
+#documents, #photos, #notes, #videos {
+  padding-bottom:85px;
+}
+`;
+
+document.head.appendChild(managerStyle);
+
+let managerPage = "home";
+let managerSelect = false;
+let managerDelete = false;
+let managerSelected = new Set();
+let managerItems = [];
+let managerURLs = [];
+
+const plus = document.createElement("button");
+plus.id = "kingsPlus";
+plus.className = "kings-fab";
+plus.textContent = "+";
+plus.hidden = true;
+document.body.appendChild(plus);
+
+const back = document.createElement("button");
+back.id = "kingsBack";
+back.className = "kings-fab";
+back.textContent = "←";
+back.hidden = true;
+document.body.appendChild(back);
+
+const menu = document.createElement("div");
+menu.id = "kingsMenu";
+menu.hidden = true;
+document.body.appendChild(menu);
+
+const oldShowPage = showPage;
+
+showPage = function(page) {
+  oldShowPage(page);
+  managerPage = page;
+
+  menu.hidden = true;
+  managerSelect = false;
+  managerDelete = false;
+  managerSelected.clear();
+
+  back.hidden = page === "home";
+
+  plus.hidden =
+    !["photos","documents"].includes(page);
+
+  document.querySelectorAll(
+    'button[onclick*="showPage"]'
+  ).forEach(b => {
+    if (b.textContent.includes("Back to Dashboard")) {
+      b.hidden = true;
+    }
+  });
+};
+
+back.onclick = () => {
+  showPage(
+    managerPage === "dashboard"
+      ? "home"
+      : "dashboard"
+  );
+};
+
+// Remove old upload controls
+
+document.getElementById("photoInput").hidden = true;
+document.getElementById("docInput").hidden = true;
+
+document.querySelectorAll("#photos button")
+.forEach(b => {
+  if (b.textContent.includes("Upload Photos"))
+    b.hidden = true;
+});
+
+document.querySelectorAll("#documents button")
+.forEach(b => {
+  if (b.textContent.includes("Upload Files"))
+    b.hidden = true;
+});
+
+// Upload directly after selecting
+
+plus.onclick = () => {
+  if (managerPage === "photos")
+    document.getElementById("photoInput").click();
+
+  if (managerPage === "documents")
+    document.getElementById("docInput").click();
+};
+
+document.getElementById("photoInput")
+.addEventListener("change", uploadPhotos);
+
+function managerMenu(page) {
+  const header = document.querySelector(
+    "#" + page + " h1"
+  );
+
+  header.style.position = "relative";
+
+  if (header.querySelector(".kings-more")) return;
+
+  const b = document.createElement("button");
+  b.className = "kings-more";
+  b.textContent = "⋮";
+
+  b.onclick = () => {
+    menu.replaceChildren();
+    menu.hidden = !menu.hidden;
+
+    const options = [
+      ["Grid View", () => setManagerView("grid")],
+      ["List View", () => setManagerView("list")],
+      ["Select Files", () => startSelection(false)],
+      ["Delete Files", () => startSelection(true)],
+      ["File Information", () => startSelection(false, true)]
+    ];
+
+    options.forEach(([label, action]) => {
+      const item = document.createElement("button");
+      item.textContent = label;
+      item.onclick = () => {
+        menu.hidden = true;
+        action();
+      };
+      menu.appendChild(item);
+    });
+  };
+
+  header.appendChild(b);
+}
+
+function setManagerView(view) {
+  localStorage.setItem(
+    "kings-view-" + managerPage, view
+  );
+  refreshManager();
+}
+
+function startSelection(deleting, info = false) {
+  managerSelect = true;
+  managerDelete = deleting;
+  managerSelected.clear();
+
+  window.managerInfoMode = info;
+  refreshManager();
+}
+
+function refreshManager() {
+  if (managerPage === "documents") renderDocuments();
+  if (managerPage === "photos") renderPhotos();
+}
+
+function managerList(list, items, page) {
+  managerMenu(page);
+
+  managerItems = items;
+
+  list.replaceChildren();
+
+  managerURLs.forEach(url => URL.revokeObjectURL(url));
+  managerURLs = [];
+
+  const view = localStorage.getItem(
+    "kings-view-" + page
+  ) || "list";
+
+  list.style.cssText = `
+    display:grid;
+    grid-template-columns:${
+      view === "grid"
+        ? "repeat(3,minmax(0,1fr))"
+        : "1fr"
+    };
+    gap:8px;
+    margin:auto;
+    max-width:900px;
+  `;
+
+  if (!items.length) {
+    list.textContent = "No files saved.";
+    return;
+  }
+
+  items.forEach(item => {
+    const card = document.createElement("div");
+    card.className = "kings-file";
+
+    const blob = item.blob || item.file;
+
+    if (view === "grid" &&
+        blob && blob.type.startsWith("image/")) {
+      const img = document.createElement("img");
+      const url = URL.createObjectURL(blob);
+      managerURLs.push(url);
+      img.src = url;
+      card.appendChild(img);
+    }
+
+    const name = document.createElement("span");
+    name.className = "kings-file-name";
+    name.textContent = item.name;
+    card.appendChild(name);
+
+    if (managerSelect) {
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.style.width = "20px";
+      check.checked = managerSelected.has(item.id);
+      card.prepend(check);
+
+      card.onclick = () => {
+        check.checked = !managerSelected.has(item.id);
+        if (check.checked) managerSelected.add(item.id);
+        else managerSelected.delete(item.id);
+
+        if (window.managerInfoMode && check.checked) {
+          alert(
+            "Name: " + item.name +
+            "\nType: " + (blob?.type || "Text") +
+            "\nSize: " +
+            (blob ? (blob.size/1024).toFixed(1) : "0") +
+            " KB" +
+            "\nDate: " +
+            (item.date
+              ? new Date(item.date).toLocaleString()
+              : "Unknown")
+          );
+        }
+      };
+    } else {
+      card.onclick = () => {
+        if (page === "photos")
+          openPhotoViewer(item);
+        else
+          openManagedDocument(item);
+      };
+    }
+
+    list.appendChild(card);
+  });
+
+  if (managerSelect) {
+    const actions = document.createElement("div");
+    actions.style.gridColumn = "1 / -1";
+
+    const cancel = document.createElement("button");
+    cancel.textContent = "Cancel";
+    cancel.onclick = () => {
+      managerSelect = false;
+      managerSelected.clear();
+      refreshManager();
+    };
+
+    actions.appendChild(cancel);
+
+    if (managerDelete) {
+      const del = document.createElement("button");
+      del.textContent = "Delete Selected";
+      del.className = "delete";
+
+      del.onclick = async () => {
+        if (!managerSelected.size) return;
+        if (!confirm("Delete selected files?")) return;
+
+        try {
+          for (const id of managerSelected) {
+            if (page === "photos")
+              await photoAction("readwrite", s => s.delete(id));
+            else
+              await docAction("readwrite", s => s.delete(id));
+          }
+
+          managerSelect = false;
+          managerSelected.clear();
+          refreshManager();
+        } catch {
+          alert("Delete failed.");
+        }
+      };
+
+      actions.appendChild(del);
+    }
+
+    list.appendChild(actions);
+  }
+}
+
+renderPhotos = async function() {
+  try {
+    const items = await photoAction(
+      "readonly", s => s.getAll()
+    );
+
+    managerList(
+      document.getElementById("photoGallery"),
+      items.reverse(), "photos"
+    );
+  } catch {
+    document.getElementById("photoStatus")
+      .textContent = "Gallery loading failed.";
+  }
+};
+
+renderDocuments = async function() {
+  const items = await docAction(
+    "readonly", s => s.getAll()
+  );
+
+  items.sort((a,b) => b.date-a.date);
+
+  managerList(
+    document.getElementById("documentList"),
+    items, "documents"
+  );
+};
+
+function openManagedDocument(item) {
+  const viewer = document.createElement("dialog");
+
+  viewer.style.cssText = `
+    position:fixed;inset:0;
+    width:100%;height:100%;
+    max-width:none;max-height:none;
+    margin:0;padding:15px;
+    box-sizing:border-box;
+    background:#101010;color:white;
+    border:0;
+  `;
+
+  const more = document.createElement("button");
+  more.textContent = "⋮";
+  more.style.cssText = `
+    position:absolute;right:8px;top:5px;
+  `;
+
+  const title = document.createElement("h3");
+  title.textContent = item.name;
+  title.style.paddingRight = "45px";
+
+  const content = document.createElement("div");
+  let url = "";
+
+  if (item.type === "text") {
+    const text = document.createElement("pre");
+    text.textContent = item.content;
+    text.style.whiteSpace = "pre-wrap";
+    content.appendChild(text);
+  } else {
+    url = URL.createObjectURL(item.blob);
+
+    const frame = document.createElement("iframe");
+    frame.src = url;
+    frame.style.cssText =
+      "width:100%;height:75vh;border:0;background:white";
+    content.appendChild(frame);
+  }
+
+  const actions = document.createElement("div");
+  actions.hidden = true;
+
+  function action(label, fn) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = fn;
+    actions.appendChild(b);
+  }
+
+  more.onclick = () => actions.hidden = !actions.hidden;
+
+  if (item.type === "text") {
+    action("Edit", () => {
+      editingDocId = item.id;
+      document.getElementById("docTitle").value = item.name;
+      document.getElementById("docContent").value = item.content;
+      viewer.close();
+      document.getElementById("docTitle").scrollIntoView();
+    });
+  }
+
+  action("File Information", () => {
+    alert(
+      item.name + "\n" +
+      (item.date
+        ? new Date(item.date).toLocaleString()
+        : "Date unknown")
+    );
+  });
+
+  action("Delete", async () => {
+    if (!confirm("Delete this document?")) return;
+    await docAction("readwrite", s => s.delete(item.id));
+    viewer.close();
+    await renderDocuments();
+  });
+
+  action("Download", () => {
+    const blob = item.type === "text"
+      ? new Blob([item.content], {type:"text/plain"})
+      : item.blob;
+
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = u;
+    a.download = item.type === "text"
+      ? item.name + ".txt" : item.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 10000);
+  });
+
+  const close = document.createElement("button");
+  close.textContent = "←";
+  close.className = "kings-fab";
+  close.style.right = "15px";
+  close.onclick = () => viewer.close();
+
+  viewer.append(title, more, actions, content, close);
+  document.body.appendChild(viewer);
+
+  viewer.onclose = () => {
+    if (url) URL.revokeObjectURL(url);
+    viewer.remove();
+  };
+
+  viewer.showModal();
+}
   </script>                        
 </body>
 </html>
