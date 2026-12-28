@@ -3721,7 +3721,368 @@ document.querySelectorAll("#documents > button")
 document.getElementById("docTitle").hidden = true;
 document.getElementById("docContent").hidden = true;
 document.getElementById("docInput").hidden = true;
-  </script>                        
+  </script>  
+  <script>
+/* KINGS HOME LAUNCHER */
+
+(() => {
+
+  const home = document.getElementById("home");
+  const grid = document.getElementById("kingHomeIcons");
+  const panel = document.getElementById("kingHomeEdit");
+
+  const defaults = [
+    {id:"photos", name:"PHOTOS", icon:"📸"},
+    {id:"videos", name:"VIDEOS", icon:"🎥"},
+    {id:"documents", name:"DOCUMENTS", icon:"📂"},
+    {id:"notes", name:"NOTES", icon:"📝"}
+  ];
+
+  const key = "kings-home-settings";
+
+  let settings;
+
+  try {
+    settings = JSON.parse(localStorage.getItem(key)) || {};
+  } catch {
+    settings = {};
+  }
+
+  let apps = settings.apps || defaults;
+  let editing = false;
+  let selected = "photos";
+  let moving = false;
+  let iconTarget = "";
+  let pinchStart = 0;
+
+  function saveSettings() {
+    settings.apps = apps;
+
+    try {
+      localStorage.setItem(key, JSON.stringify(settings));
+    } catch {
+      alert("Settings storage full.");
+    }
+  }
+
+  function applySettings() {
+
+    if (settings.wallpaper) {
+      home.style.backgroundImage =
+        `url("${settings.wallpaper}")`;
+    }
+
+    document.documentElement.style.setProperty(
+      "--king-plus-color",
+      settings.plusColor || "gold"
+    );
+  }
+
+  function renderHome() {
+
+    grid.replaceChildren();
+    grid.classList.toggle("editing", editing);
+
+    apps.forEach(app => {
+
+      const button = document.createElement("button");
+      button.className = "king-app";
+      button.dataset.app = app.id;
+
+      const icon = document.createElement("div");
+      icon.className = "king-app-icon";
+
+      if (app.image) {
+
+        const img = document.createElement("img");
+        img.src = app.image;
+        icon.appendChild(img);
+
+      } else {
+        icon.textContent = app.icon;
+      }
+
+      const name = document.createElement("span");
+      name.className = "king-app-name";
+      name.textContent = app.name;
+
+      button.append(icon, name);
+
+      if (editing && selected === app.id) {
+        icon.style.outline = "2px solid gold";
+      }
+
+      button.onclick = () => {
+
+        if (editing) {
+
+          if (moving && selected !== app.id) {
+
+            const a = apps.findIndex(
+              x => x.id === selected
+            );
+
+            const b = apps.findIndex(
+              x => x.id === app.id
+            );
+
+            if (a >= 0 && b >= 0) {
+              [apps[a], apps[b]] = [apps[b], apps[a]];
+            }
+
+            moving = false;
+            saveSettings();
+
+          } else {
+            selected = app.id;
+          }
+
+          renderHome();
+          return;
+        }
+
+        history.pushState(
+          {kingsPage: app.id},
+          "",
+          location.href
+        );
+
+        if (app.id === "photos") openPhotos();
+        if (app.id === "videos") openVideos();
+        if (app.id === "documents") openDocuments();
+        if (app.id === "notes") openNotes();
+      };
+
+      grid.appendChild(button);
+    });
+  }
+
+  function editMode(on) {
+
+    editing = on;
+    moving = false;
+    panel.hidden = !on;
+    renderHome();
+  }
+
+  function pickImage(file, maxSize, callback) {
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+
+      const img = new Image();
+
+      img.onload = () => {
+
+        const scale = Math.min(
+          1, maxSize / Math.max(img.width, img.height)
+        );
+
+        const canvas = document.createElement("canvas");
+
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+
+        canvas.getContext("2d").drawImage(
+          img, 0, 0, canvas.width, canvas.height
+        );
+
+        callback(canvas.toDataURL("image/jpeg", 0.8));
+      };
+
+      img.src = reader.result;
+    };
+
+    reader.readAsDataURL(file);
+  }
+
+  /* TWO FINGER PINCH IN */
+
+  home.addEventListener("touchstart", e => {
+
+    if (e.touches.length === 2) {
+
+      pinchStart = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+
+  }, {passive:true});
+
+  home.addEventListener("touchmove", e => {
+
+    if (e.touches.length !== 2 || !pinchStart) return;
+
+    e.preventDefault();
+
+    const distance = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+
+    if (distance < pinchStart * 0.75) {
+      editMode(true);
+      pinchStart = 0;
+    }
+
+  }, {passive:false});
+
+  home.addEventListener("touchend", () => {
+    pinchStart = 0;
+  });
+
+  /* LONG PRESS FALLBACK */
+
+  let holdTimer;
+
+  home.addEventListener("pointerdown", () => {
+
+    holdTimer = setTimeout(() => {
+      if (!editing) editMode(true);
+    }, 800);
+
+  });
+
+  home.addEventListener("pointerup", () =>
+    clearTimeout(holdTimer)
+  );
+
+  home.addEventListener("pointercancel", () =>
+    clearTimeout(holdTimer)
+  );
+
+  /* WALLPAPER */
+
+  document.getElementById("wallpaperEdit").onclick = () => {
+    document.getElementById("wallpaperFile").click();
+  };
+
+  document.getElementById("wallpaperFile").onchange = e => {
+
+    const file = e.target.files[0];
+    if (!file) return;
+
+    pickImage(file, 1200, data => {
+
+      settings.wallpaper = data;
+      saveSettings();
+      applySettings();
+    });
+
+    e.target.value = "";
+  };
+
+  /* ICON AND NAME */
+
+  document.getElementById("iconEdit").onclick = () => {
+
+    const app = apps.find(x => x.id === selected);
+    if (!app) return;
+
+    const name = prompt("App name:", app.name);
+
+    if (name && name.trim()) {
+      app.name = name.trim().slice(0, 20);
+      saveSettings();
+      renderHome();
+    }
+
+    if (confirm("Change icon image?")) {
+
+      iconTarget = app.id;
+      document.getElementById("iconFile").click();
+    }
+  };
+
+  document.getElementById("iconFile").onchange = e => {
+
+    const file = e.target.files[0];
+    const app = apps.find(x => x.id === iconTarget);
+
+    if (!file || !app) return;
+
+    pickImage(file, 160, data => {
+
+      app.image = data;
+      saveSettings();
+      renderHome();
+    });
+
+    e.target.value = "";
+  };
+
+  /* ICON POSITION */
+
+  document.getElementById("positionEdit").onclick = () => {
+
+    moving = true;
+    alert("Select another icon to swap positions.");
+  };
+
+  /* PLUS BUTTON COLOUR */
+
+  document.getElementById("plusColorEdit").onclick = () => {
+
+    const input = document.createElement("input");
+
+    input.type = "color";
+    input.value = settings.plusColor || "#ffd700";
+
+    input.style.cssText =
+      "position:fixed;bottom:100px;left:40%;z-index:99999;";
+
+    document.body.appendChild(input);
+
+    input.oninput = () => {
+
+      settings.plusColor = input.value;
+      applySettings();
+      saveSettings();
+    };
+
+    input.onchange = () => input.remove();
+
+    input.click();
+  };
+
+  document.getElementById("finishHomeEdit").onclick = () => {
+    editMode(false);
+  };
+
+  /* MOBILE BACK */
+
+  window.addEventListener("popstate", () => {
+
+    if (editing) {
+      editMode(false);
+      return;
+    }
+
+    const dialogs = document.querySelectorAll("dialog[open]");
+
+    if (dialogs.length) {
+      dialogs[dialogs.length - 1].close();
+    }
+
+    showPage("home");
+  });
+
+  document.addEventListener("keydown", e => {
+
+    if (e.key === "Escape" && editing) {
+      editMode(false);
+    }
+  });
+
+  applySettings();
+  renderHome();
+
+  showPage("home");
+
+})();
+</script>
 </body>
 </html>
 
