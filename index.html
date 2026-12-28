@@ -762,16 +762,26 @@ async function renderVideos() {
   } catch {
     gallery.textContent = "Could not open video storage.";
   }
-}
+} 
+  
+      function openKingsPlayer(startIndex) {
 
-function openKingsPlayer(startIndex) {
   let index = startIndex;
   let url = "";
   let zoom = 1;
   let brightness = 1;
-  let hideTimer;
+  let timer;
+  let tapTimer;
+  let holdTimer;
   let lastTap = 0;
   let lastSide = "";
+  let holding = false;
+  let moved = false;
+  let startX = 0;
+  let startY = 0;
+  let oldRate = 1;
+  let pinchStart = 0;
+  let pinchZoom = 1;
 
   const player = document.createElement("dialog");
 
@@ -788,93 +798,214 @@ function openKingsPlayer(startIndex) {
     background:black;
     color:white;
     overflow:hidden;
+    box-sizing:border-box;
   `;
 
   player.innerHTML = `
-    <div id="kpFrame" style="
-      position:absolute;inset:0;
-      display:flex;align-items:center;
-      justify-content:center;overflow:hidden">
+    <style>
+      .kp-layer {
+        position:absolute;
+        inset:0;
+        overflow:hidden;
+        touch-action:none;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+      }
 
-      <video id="kpVideo" playsinline style="
-        width:100%;height:100%;
-        object-fit:contain"></video>
+      .kp-layer video {
+        width:100%;
+        height:100%;
+        object-fit:contain;
+        pointer-events:none;
+      }
+
+      .kp-overlay {
+        position:absolute;
+        left:0;
+        right:0;
+        display:flex;
+        align-items:center;
+        justify-content:space-between;
+        color:white;
+        padding:10px;
+        box-sizing:border-box;
+      }
+
+      .kp-overlay button {
+        background:transparent !important;
+        color:white !important;
+        border:0 !important;
+        padding:8px;
+        margin:0;
+        font-size:24px;
+        text-shadow:0 1px 5px black;
+      }
+
+      .kp-menu {
+        position:absolute;
+        top:55px;
+        right:10px;
+        width:190px;
+        background:#202020;
+        border-radius:12px;
+        padding:8px;
+        z-index:10;
+      }
+
+      .kp-menu button {
+        display:block;
+        width:100%;
+        text-align:left;
+        background:transparent;
+        color:white;
+        margin:0;
+        padding:12px;
+        font-size:16px;
+        border:0;
+      }
+
+      .kp-panel {
+        position:absolute;
+        bottom:85px;
+        left:10px;
+        right:10px;
+        padding:15px;
+        background:#202020;
+        border-radius:12px;
+        z-index:10;
+      }
+
+      .kp-panel input {
+        width:100%;
+        max-width:none;
+        accent-color:gold;
+        padding:0;
+      }
+
+      .kp-progress {
+        width:100%;
+        max-width:none;
+        padding:0;
+        margin:5px 0;
+        accent-color:red;
+      }
+    </style>
+
+    <div class="kp-layer">
+      <video playsinline></video>
     </div>
 
-    <div id="kpTop" style="
-      position:absolute;top:0;left:0;right:0;
-      padding:8px;display:flex;align-items:center;
-      justify-content:space-between;
-      background:linear-gradient(#0009,transparent)">
+    <div class="kp-overlay kp-top"
+      style="top:0">
+      <button class="kp-back">←</button>
+      <span class="kp-name"
+        style="flex:1;overflow:hidden;
+        text-overflow:ellipsis;white-space:nowrap;
+        text-align:left;padding:0 8px"></span>
+      <button class="kp-more">⋮</button>
     </div>
 
-    <div id="kpBottom" style="
-      position:absolute;bottom:0;left:0;right:0;
-      padding:8px;
-      background:linear-gradient(transparent,#000b)">
+    <div class="kp-overlay kp-center"
+      style="top:50%;transform:translateY(-50%);
+      justify-content:center;gap:24px">
+      <button class="kp-prev">⏮</button>
+      <button class="kp-rewind">⏪</button>
+      <button class="kp-play"
+        style="font-size:40px">▶</button>
+      <button class="kp-forward">⏩</button>
+      <button class="kp-next">⏭</button>
     </div>
 
-    <div id="kpSettings" hidden style="
-      position:absolute;bottom:90px;left:8px;right:8px;
-      background:#181818;padding:12px;
-      border-radius:12px;text-align:left">
+    <div class="kp-overlay kp-bottom"
+      style="bottom:0;display:block">
+      <input type="range" class="kp-progress"
+        min="0" max="1000" value="0">
+
+      <div style="display:flex;
+        align-items:center;justify-content:space-around">
+        <span class="kp-time">0:00</span>
+        <button class="kp-bright">☀</button>
+        <button class="kp-volume">🔊</button>
+        <button class="kp-zoom">⊕</button>
+        <button class="kp-speed">1×</button>
+      </div>
     </div>
+
+    <div class="kp-menu" hidden>
+      <button class="kp-share">📤 Share</button>
+      <button class="kp-delete">🗑 Delete</button>
+      <button class="kp-download">📥 Download</button>
+      <button class="kp-details">ℹ Video Details</button>
+    </div>
+
+    <div class="kp-panel" hidden></div>
+
+    <div class="kp-message" style="
+      position:absolute;top:25%;left:50%;
+      transform:translateX(-50%);
+      color:white;pointer-events:none;
+      font-size:22px;text-shadow:0 1px 5px black"
+      hidden></div>
   `;
 
   document.body.appendChild(player);
 
-  const $ = id => player.querySelector("#" + id);
+  const $ = s => player.querySelector(s);
 
-  const video = $("kpVideo");
-  const top = $("kpTop");
-  const bottom = $("kpBottom");
-  const settings = $("kpSettings");
+  const video = $("video");
+  const frame = $(".kp-layer");
+  const menu = $(".kp-menu");
+  const panel = $(".kp-panel");
+  const progress = $(".kp-progress");
 
-  function button(parent, label, action) {
-    const b = document.createElement("button");
-
-    b.textContent = label;
-    b.type = "button";
-
-    b.style.cssText = `
-      background:transparent;
-      color:white;
-      border:0;
-      padding:8px;
-      margin:1px;
-      font-size:18px;
-      border-radius:6px;
-    `;
-
-    b.onclick = action;
-    parent.appendChild(b);
-
-    return b;
-  }
+  const controls = [
+    $(".kp-top"),
+    $(".kp-center"),
+    $(".kp-bottom")
+  ];
 
   function showControls() {
-    top.hidden = false;
-    bottom.hidden = false;
+    controls.forEach(el => el.hidden = false);
+    clearTimeout(timer);
 
-    clearTimeout(hideTimer);
-
-    if (!video.paused && settings.hidden) {
-      hideTimer = setTimeout(() => {
-        top.hidden = true;
-        bottom.hidden = true;
-      }, 4000);
+    if (!video.paused && menu.hidden && panel.hidden) {
+      timer = setTimeout(hideControls, 4000);
     }
+  }
+
+  function hideControls() {
+    controls.forEach(el => el.hidden = true);
+    menu.hidden = true;
+    panel.hidden = true;
+  }
+
+  function message(text) {
+    const el = $(".kp-message");
+    el.textContent = text;
+    el.hidden = false;
+
+    setTimeout(() => el.hidden = true, 700);
+  }
+
+  function formatTime(s) {
+    if (!Number.isFinite(s)) return "0:00";
+
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+
+    return m + ":" + String(sec).padStart(2, "0");
   }
 
   function seek(seconds) {
     if (!Number.isFinite(video.duration)) return;
 
     video.currentTime = Math.max(
-      0, Math.min(video.duration,
-        video.currentTime + seconds)
+      0,
+      Math.min(video.duration, video.currentTime + seconds)
     );
 
-    showControls();
+    message(seconds > 0 ? "+10 seconds" : "-10 seconds");
   }
 
   function togglePlay() {
@@ -891,6 +1022,7 @@ function openKingsPlayer(startIndex) {
     if (url) URL.revokeObjectURL(url);
 
     const item = kingsVideos[index];
+    if (!item) return;
 
     url = URL.createObjectURL(item.file);
     video.src = url;
@@ -902,213 +1034,267 @@ function openKingsPlayer(startIndex) {
     video.style.filter = "brightness(1)";
     video.playbackRate = 1;
 
-    $("kpName").textContent = item.name;
+    $(".kp-speed").textContent = "1×";
+    $(".kp-name").textContent = item.name;
+
+    menu.hidden = true;
+    panel.hidden = true;
 
     video.play().catch(() => {});
     showControls();
   }
 
-  function slider(label, min, max, step, value, action) {
-    const row = document.createElement("div");
-    const title = document.createElement("div");
-    const input = document.createElement("input");
+  function setZoom(value) {
+    zoom = Math.max(1, Math.min(4, value));
+    video.style.transform = `scale(${zoom})`;
+  }
 
-    title.textContent = label + ": " + value;
+  function setBrightness(value) {
+    brightness = Math.max(0.2, Math.min(2, value));
+    video.style.filter = `brightness(${brightness})`;
+  }
 
-    input.type = "range";
-    input.min = min;
-    input.max = max;
-    input.step = step;
-    input.value = value;
+  function openPanel(title, min, max, step, value, change) {
+    menu.hidden = true;
+    panel.hidden = false;
+    panel.innerHTML = "";
 
-    input.style.cssText = `
-      width:100%;max-width:none;
-      padding:0;margin:8px 0;
-      accent-color:gold;
-    `;
+    const label = document.createElement("div");
+    label.textContent = title + ": " + value;
 
-    input.oninput = () => {
-      title.textContent = label + ": " + input.value;
-      action(Number(input.value));
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = min;
+    slider.max = max;
+    slider.step = step;
+    slider.value = value;
+
+    slider.oninput = () => {
+      label.textContent = title + ": " + slider.value;
+      change(Number(slider.value));
     };
 
-    row.append(title, input);
-    settings.appendChild(row);
-  }
+    const reset = document.createElement("button");
+    reset.textContent = "Reset";
+    reset.onclick = () => {
+      slider.value = 1;
+      label.textContent = title + ": 1";
+      change(1);
+    };
 
-  function openSettings() {
-    settings.hidden = !settings.hidden;
-
-    if (settings.hidden) {
+    const close = document.createElement("button");
+    close.textContent = "Done";
+    close.onclick = () => {
+      panel.hidden = true;
       showControls();
-      return;
-    }
+    };
 
-    settings.innerHTML = "";
-
-    slider("Brightness", 0.2, 2, 0.1, brightness,
-      v => {
-        brightness = v;
-        video.style.filter = `brightness(${v})`;
-      });
-
-    slider("Volume", 0, 1, 0.05, video.volume,
-      v => video.volume = v);
-
-    slider("Zoom", 1, 3, 0.1, zoom,
-      v => {
-        zoom = v;
-        video.style.transform = `scale(${v})`;
-      });
-
-    slider("Speed", 0.25, 3, 0.25, video.playbackRate,
-      v => video.playbackRate = v);
-
-    button(settings, "Close", () => {
-      settings.hidden = true;
-      showControls();
-    });
+    panel.append(label, slider, reset, close);
+    showControls();
   }
 
-  button(top, "⬅", () => player.close());
+  $(".kp-back").onclick = () => player.close();
 
-  const name = document.createElement("span");
-  name.id = "kpName";
+  $(".kp-play").onclick = togglePlay;
+  $(".kp-rewind").onclick = () => seek(-10);
+  $(".kp-forward").onclick = () => seek(10);
 
-  name.style.cssText = `
-    overflow:hidden;text-overflow:ellipsis;
-    white-space:nowrap;max-width:55%;
-  `;
-
-  top.appendChild(name);
-
-  button(top, "⋮", openSettings);
-
-  const progress = document.createElement("input");
-  progress.type = "range";
-  progress.min = 0;
-  progress.max = 1000;
-  progress.value = 0;
-
-  progress.style.cssText = `
-    width:100%;max-width:none;
-    padding:0;margin:5px 0;
-    accent-color:gold;
-  `;
-
-  progress.oninput = () => {
-    if (Number.isFinite(video.duration)) {
-      video.currentTime =
-        video.duration * Number(progress.value) / 1000;
-    }
-  };
-
-  bottom.appendChild(progress);
-
-  const time = document.createElement("div");
-  bottom.appendChild(time);
-
-  function formatTime(s) {
-    if (!Number.isFinite(s)) return "0:00";
-
-    const m = Math.floor(s / 60);
-    const sec = Math.floor(s % 60);
-
-    return m + ":" + String(sec).padStart(2, "0");
-  }
-
-  video.ontimeupdate = () => {
-    if (video.duration) {
-      progress.value =
-        video.currentTime / video.duration * 1000;
-    }
-
-    time.textContent =
-      formatTime(video.currentTime) + " / " +
-      formatTime(video.duration);
-  };
-
-  const controls = document.createElement("div");
-
-  controls.style.cssText = `
-    display:flex;align-items:center;
-    justify-content:center;flex-wrap:wrap;
-  `;
-
-  bottom.appendChild(controls);
-
-  button(controls, "⏮", () => {
+  $(".kp-prev").onclick = () => {
     if (index > 0) {
       index--;
       loadVideo();
     }
-  });
+  };
 
-  button(controls, "⏪", () => seek(-10));
-
-  const playButton = button(controls, "▶", togglePlay);
-
-  button(controls, "⏩", () => seek(10));
-
-  button(controls, "⏭", () => {
+  $(".kp-next").onclick = () => {
     if (index < kingsVideos.length - 1) {
       index++;
       loadVideo();
     }
-  });
+  };
 
-  button(controls, "⚙", openSettings);
+  $(".kp-more").onclick = () => {
+    panel.hidden = true;
+    menu.hidden = !menu.hidden;
+    showControls();
+  };
+
+  $(".kp-bright").onclick = () => {
+    openPanel("Brightness", 0.2, 2, 0.1,
+      brightness, setBrightness);
+  };
+
+  $(".kp-volume").onclick = () => {
+    openPanel("Volume", 0, 1, 0.05,
+      video.volume, v => video.volume = v);
+  };
+
+  $(".kp-zoom").onclick = () => {
+    openPanel("Zoom", 1, 4, 0.1, zoom, setZoom);
+  };
+
+  $(".kp-speed").onclick = () => {
+    const speeds = [0.5, 1, 1.25, 1.5, 2];
+    const i = speeds.indexOf(video.playbackRate);
+
+    video.playbackRate = speeds[(i + 1) % speeds.length];
+    $(".kp-speed").textContent = video.playbackRate + "×";
+    showControls();
+  };
 
   video.onplay = () => {
-    playButton.textContent = "❚❚";
+    $(".kp-play").textContent = "❚❚";
     showControls();
   };
 
   video.onpause = () => {
-    playButton.textContent = "▶";
+    $(".kp-play").textContent = "▶";
     showControls();
   };
 
-  $("kpFrame").onclick = e => {
-    const side = e.clientX < player.clientWidth / 2
+  video.ontimeupdate = () => {
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      progress.value = video.currentTime / video.duration * 1000;
+    }
+
+    $(".kp-time").textContent =
+      formatTime(video.currentTime) + " / " +
+      formatTime(video.duration);
+  };
+
+  progress.oninput = () => {
+    if (Number.isFinite(video.duration)) {
+      video.currentTime = video.duration * progress.value / 1000;
+    }
+
+    showControls();
+  };
+
+  // Single tap, double tap and long press
+
+  frame.onpointerdown = e => {
+    startX = e.clientX;
+    startY = e.clientY;
+    moved = false;
+    holding = false;
+
+    frame.setPointerCapture(e.pointerId);
+
+    clearTimeout(holdTimer);
+
+    holdTimer = setTimeout(() => {
+      if (video.paused) return;
+
+      holding = true;
+      oldRate = video.playbackRate;
+      video.playbackRate = 2;
+
+      hideControls();
+      message("2×");
+    }, 500);
+  };
+
+  frame.onpointermove = e => {
+    if (Math.hypot(e.clientX - startX,
+        e.clientY - startY) > 15) {
+      moved = true;
+      clearTimeout(holdTimer);
+    }
+  };
+
+  frame.onpointerup = e => {
+    clearTimeout(holdTimer);
+
+    if (holding) {
+      video.playbackRate = oldRate;
+      holding = false;
+      return;
+    }
+
+    if (moved) return;
+
+    const rect = frame.getBoundingClientRect();
+    const side = e.clientX < rect.left + rect.width / 2
       ? "left" : "right";
 
     const now = Date.now();
 
-    if (now - lastTap < 350 && side === lastSide) {
-      seek(side === "left" ? -10 : 10);
+    if (now - lastTap < 300 && side === lastSide) {
+      clearTimeout(tapTimer);
       lastTap = 0;
-    } else {
-      showControls();
-      lastTap = now;
-      lastSide = side;
+
+      seek(side === "left" ? -10 : 10);
+      return;
+    }
+
+    lastTap = now;
+    lastSide = side;
+
+    clearTimeout(tapTimer);
+
+    tapTimer = setTimeout(() => {
+      if ($(".kp-top").hidden) {
+        showControls();
+      } else {
+        hideControls();
+      }
+    }, 300);
+  };
+
+  frame.onpointercancel = () => {
+    clearTimeout(holdTimer);
+
+    if (holding) {
+      video.playbackRate = oldRate;
+      holding = false;
     }
   };
 
-  const extra = document.createElement("div");
-  bottom.appendChild(extra);
+  // Two finger pinch zoom
 
-  button(extra, "⛶ Fullscreen", () => {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else if (player.requestFullscreen) {
-      player.requestFullscreen().catch(() => {});
+  frame.addEventListener("touchstart", e => {
+    if (e.touches.length === 2) {
+      clearTimeout(holdTimer);
+
+      pinchStart = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+
+      pinchZoom = zoom;
+      moved = true;
     }
+  }, {passive:true});
+
+  frame.addEventListener("touchmove", e => {
+    if (e.touches.length !== 2 || !pinchStart) return;
+
+    e.preventDefault();
+
+    const distance = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+
+    setZoom(pinchZoom * distance / pinchStart);
+    moved = true;
+
+  }, {passive:false});
+
+  frame.addEventListener("touchend", () => {
+    pinchStart = 0;
   });
 
-  button(extra, "📥 Download", () => {
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = kingsVideos[index].name;
-    a.click();
-  });
+  // Share
 
-  button(extra, "📤 Share", async () => {
+  $(".kp-share").onclick = async () => {
     const item = kingsVideos[index];
 
     const file = new File([item.file], item.name, {
-      type: item.file.type
+      type:item.file.type
     });
+
+    menu.hidden = true;
 
     try {
       if (navigator.canShare &&
@@ -1118,12 +1304,48 @@ function openKingsPlayer(startIndex) {
         alert("Share unavailable. Use Download.");
       }
     } catch(e) {
-      if (e.name !== "AbortError")
-        alert("Sharing failed.");
+      if (e.name !== "AbortError") alert("Share failed.");
     }
-  });
 
-  button(extra, "🗑 Delete", async () => {
+    showControls();
+  };
+
+  // Download
+
+  $(".kp-download").onclick = () => {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = kingsVideos[index].name;
+
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+
+    menu.hidden = true;
+    showControls();
+  };
+
+  // Video details
+
+  $(".kp-details").onclick = () => {
+    const item = kingsVideos[index];
+
+    alert(
+      "Name: " + item.name +
+      "\nSize: " + (item.file.size / 1048576).toFixed(2) + " MB" +
+      "\nType: " + item.file.type +
+      "\nDuration: " + formatTime(video.duration) +
+      "\nResolution: " + video.videoWidth +
+      " × " + video.videoHeight
+    );
+
+    menu.hidden = true;
+    showControls();
+  };
+
+  // Delete
+
+  $(".kp-delete").onclick = async () => {
     if (!confirm("Delete this video?")) return;
 
     try {
@@ -1133,13 +1355,17 @@ function openKingsPlayer(startIndex) {
 
       player.close();
       await renderVideos();
+
     } catch {
       alert("Delete failed.");
     }
-  });
+  };
 
   player.onclose = () => {
-    clearTimeout(hideTimer);
+    clearTimeout(timer);
+    clearTimeout(tapTimer);
+    clearTimeout(holdTimer);
+
     video.pause();
     video.removeAttribute("src");
     video.load();
@@ -1151,586 +1377,6 @@ function openKingsPlayer(startIndex) {
 
   player.showModal();
   loadVideo();
-}
-      
-       // KINGS DOCUMENT GALLERY
-
-let editingDocId = null;
-let selectedDocId = null;
-let docPreviewURLs = [];
-
-function openDocuments() {
-  showPage("documents");
-  selectedDocId = null;
-  renderDocuments();
-}
-
-function openDocDB() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open("KingsDocuments", 1);
-
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains("documents")) {
-        req.result.createObjectStore("documents", {
-          keyPath: "id",
-          autoIncrement: true
-        });
-      }
-    };
-
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function docAction(mode, action) {
-  const db = await openDocDB();
-
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction("documents", mode);
-    const req = action(tx.objectStore("documents"));
-
-    tx.oncomplete = () => {
-      db.close();
-      resolve(req.result);
-    };
-
-    tx.onabort = () => {
-      db.close();
-      reject(tx.error || new Error("Storage failed"));
-    };
-  });
-}
-
-// Check original file format
-
-function isImageDocument(doc) {
-  return doc.type === "file" && (
-    doc.file?.type?.startsWith("image/") ||
-    /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(doc.name)
-  );
-}
-
-function getDocumentFile(doc) {
-  if (doc.type === "file" && doc.file) {
-    return new File([doc.file], doc.name, {
-      type: doc.mimeType || doc.file.type ||
-        "application/octet-stream"
-    });
-  }
-
-  return new File(
-    [doc.content || ""],
-    doc.name,
-    { type: "text/plain" }
-  );
-}
-
-// Upload original files and photos
-
-async function uploadDocuments() {
-  const input = document.getElementById("docInput");
-  const status = document.getElementById("docStatus");
-  const files = Array.from(input.files);
-
-  if (!files.length) {
-    alert("Select a document or photo first");
-    return;
-  }
-
-  try {
-    for (const file of files) {
-      await docAction("readwrite", store =>
-        store.add({
-          name: file.name,
-          file: file,
-          mimeType: file.type,
-          type: "file"
-        })
-      );
-    }
-
-    input.value = "";
-    selectedDocId = null;
-    status.textContent = "Files saved successfully!";
-
-    await renderDocuments();
-
-  } catch (error) {
-    status.textContent = "Save failed. Check storage space.";
-  }
-}
-
-// Save text documents only
-
-async function saveTextDocument() {
-  const title =
-    document.getElementById("docTitle").value.trim();
-
-  const content =
-    document.getElementById("docContent").value;
-
-  if (!title || !content.trim()) {
-    alert("Enter document name and content");
-    return;
-  }
-
-  const doc = {
-    name: title.replace(/\.txt$/i, "") + ".txt",
-    content: content,
-    type: "text"
-  };
-
-  if (editingDocId !== null) {
-    doc.id = editingDocId;
-  }
-
-  try {
-    await docAction("readwrite", store => store.put(doc));
-
-    editingDocId = null;
-    selectedDocId = null;
-
-    document.getElementById("docTitle").value = "";
-    document.getElementById("docContent").value = "";
-
-    document.getElementById("docStatus").textContent =
-      "Text document saved!";
-
-    await renderDocuments();
-
-  } catch {
-    alert("Could not save document.");
-  }
-}
-
-// Gallery layout
-
-async function renderDocuments() {
-  const list = document.getElementById("documentList");
-
-  try {
-    const docs = await docAction(
-      "readonly", store => store.getAll()
-    );
-
-    docPreviewURLs.forEach(url => URL.revokeObjectURL(url));
-    docPreviewURLs = [];
-
-    list.innerHTML = "";
-
-    list.style.cssText = `
-      display:grid;
-      grid-template-columns:repeat(3,minmax(0,1fr));
-      gap:8px;
-      max-width:800px;
-      margin:12px auto;
-    `;
-
-    if (!docs.length) {
-      list.textContent = "No documents saved yet.";
-      return;
-    }
-
-    docs.reverse().forEach(doc => {
-      const tile = document.createElement("button");
-
-      tile.type = "button";
-
-      tile.style.cssText = `
-        position:relative;
-        display:flex;
-        flex-direction:column;
-        align-items:center;
-        justify-content:center;
-        aspect-ratio:1;
-        overflow:hidden;
-        background:#292c35;
-        color:white;
-        border:2px solid transparent;
-        border-radius:12px;
-        margin:0;
-        padding:6px;
-        min-width:0;
-        cursor:pointer;
-      `;
-
-      tile.dataset.docId = doc.id;
-
-      if (isImageDocument(doc)) {
-        const img = document.createElement("img");
-        const url = URL.createObjectURL(doc.file);
-
-        docPreviewURLs.push(url);
-
-        img.src = url;
-        img.alt = doc.name;
-
-        img.style.cssText = `
-          width:100%;
-          height:100%;
-          object-fit:cover;
-          position:absolute;
-          inset:0;
-        `;
-
-        tile.appendChild(img);
-
-      } else {
-        const icon = document.createElement("span");
-
-        icon.textContent =
-          /\.pdf$/i.test(doc.name) ? "📕" : "📄";
-
-        icon.style.fontSize = "36px";
-        tile.appendChild(icon);
-
-        const name = document.createElement("span");
-        name.textContent = doc.name;
-
-        name.style.cssText = `
-          font-size:12px;
-          max-width:100%;
-          overflow:hidden;
-          text-overflow:ellipsis;
-          white-space:nowrap;
-        `;
-
-        tile.appendChild(name);
-      }
-
-      tile.onclick = () => {
-        selectedDocId = doc.id;
-
-        list.querySelectorAll("button").forEach(b => {
-          b.style.borderColor = "transparent";
-        });
-
-        tile.style.borderColor = "gold";
-        showDocumentActions(doc);
-      };
-
-      tile.ondblclick = () => {
-        if (isImageDocument(doc)) {
-          previewDocumentPhoto(doc);
-        }
-      };
-
-      list.appendChild(tile);
-    });
-
-    if (!document.getElementById("docActionBar")) {
-      const bar = document.createElement("div");
-      bar.id = "docActionBar";
-      bar.hidden = true;
-      list.after(bar);
-    }
-
-    const bar = document.getElementById("docActionBar");
-    bar.hidden = true;
-    bar.innerHTML = "";
-
-  } catch {
-    list.textContent = "Could not open document storage.";
-  }
-}
-
-// Bottom action bar
-
-function showDocumentActions(doc) {
-  let bar = document.getElementById("docActionBar");
-
-  if (!bar) {
-    bar = document.createElement("div");
-    bar.id = "docActionBar";
-    document.getElementById("documentList").after(bar);
-  }
-
-  bar.hidden = false;
-  bar.innerHTML = "";
-
-  bar.style.cssText = `
-    display:flex;
-    flex-direction:row;
-    justify-content:space-around;
-    align-items:center;
-    gap:4px;
-    background:#202020;
-    border-radius:14px;
-    padding:8px 4px;
-    margin:12px auto;
-    max-width:800px;
-  `;
-
-  function action(icon, label, callback) {
-    const b = document.createElement("button");
-
-    b.type = "button";
-
-    b.style.cssText = `
-      display:flex;
-      flex-direction:column;
-      align-items:center;
-      justify-content:center;
-      flex:1;
-      background:transparent;
-      color:white;
-      padding:8px 2px;
-      margin:0;
-      font-size:12px;
-      border:0;
-    `;
-
-    const symbol = document.createElement("span");
-    symbol.textContent = icon;
-    symbol.style.fontSize = "23px";
-
-    const title = document.createElement("span");
-    title.textContent = label;
-
-    b.append(symbol, title);
-    b.onclick = callback;
-    bar.appendChild(b);
-  }
-action("📂", "Open", () => {
-  openDocumentFile(doc);
-});
-  action("✏️", "Edit", () => {
-    if (doc.type === "text") {
-      editingDocId = doc.id;
-
-      document.getElementById("docTitle").value = doc.name;
-      document.getElementById("docContent").value = doc.content;
-
-      document.getElementById("docTitle")
-        .scrollIntoView({ behavior: "smooth" });
-
-    } else if (isImageDocument(doc)) {
-      previewDocumentPhoto(doc);
-
-    } else {
-      alert("Editing this file format is not supported.");
-    }
-  });
-
-  action("📥", "Download", () => {
-    downloadDocument(doc);
-  });
-
-  action("📤", "Share", async () => {
-    const file = getDocumentFile(doc);
-
-    try {
-      if (navigator.canShare &&
-          navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file] });
-      } else {
-        alert("Share unavailable. Use Download.");
-      }
-    } catch (error) {
-      if (error.name !== "AbortError") {
-        alert("Sharing failed.");
-      }
-    }
-  });
-
-  action("🗑️", "Delete", async () => {
-    if (!confirm("Delete this document?")) return;
-
-    try {
-      await docAction("readwrite", store =>
-        store.delete(doc.id)
-      );
-
-      if (editingDocId === doc.id) {
-        editingDocId = null;
-        document.getElementById("docTitle").value = "";
-        document.getElementById("docContent").value = "";
-      }
-
-      selectedDocId = null;
-      await renderDocuments();
-
-    } catch {
-      alert("Delete failed.");
-    }
-  });
-}
-
-// Download original file
-
-function downloadDocument(doc) {
-  const file = getDocumentFile(doc);
-  const url = URL.createObjectURL(file);
-
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file.name;
-
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
-
-// Photo preview and photo editing
-
-function previewDocumentPhoto(doc) {
-  const viewer = document.createElement("dialog");
-
-  viewer.style.cssText = `
-    position:fixed;
-    inset:0;
-    width:100%;
-    height:100%;
-    max-width:none;
-    max-height:none;
-    margin:0;
-    padding:10px;
-    box-sizing:border-box;
-    background:#000;
-    color:white;
-    border:0;
-  `;
-
-  const back = document.createElement("button");
-  back.textContent = "⬅ Back";
-  back.onclick = () => viewer.close();
-
-  const img = document.createElement("img");
-  const url = URL.createObjectURL(doc.file);
-
-  img.src = url;
-
-  img.style.cssText = `
-    display:block;
-    width:100%;
-    height:70vh;
-    object-fit:contain;
-  `;
-
-  const edit = document.createElement("button");
-  edit.textContent = "✏️ Edit Photo";
-
-  edit.onclick = () => {
-    openPhotoEditor(doc, img, viewer);
-  };
-
-  const download = document.createElement("button");
-  download.textContent = "📥 Download";
-  download.onclick = () => downloadDocument(doc);
-
-  viewer.append(back, img, edit, download);
-  document.body.appendChild(viewer);
-
-  viewer.onclose = () => {
-    URL.revokeObjectURL(url);
-    viewer.remove();
-    renderDocuments();
-  };
-
-  viewer.showModal();
-}
-  // KINGS DOCUMENT VIEWER
-
-function openDocumentFile(doc) {
-
-  if (isImageDocument(doc)) {
-    previewDocumentPhoto(doc);
-    return;
-  }
-
-  const viewer = document.createElement("dialog");
-
-  viewer.style.cssText = `
-    position:fixed;
-    inset:0;
-    width:100%;
-    height:100%;
-    max-width:none;
-    max-height:none;
-    margin:0;
-    padding:12px;
-    box-sizing:border-box;
-    background:#111;
-    color:white;
-    border:0;
-    z-index:99999;
-  `;
-
-  const back = document.createElement("button");
-  back.textContent = "⬅ Back";
-  back.onclick = () => viewer.close();
-
-  const title = document.createElement("h2");
-  title.textContent = doc.name;
-
-  viewer.append(back, title);
-
-  let url = null;
-
-  if (doc.type === "text") {
-
-    const content = document.createElement("pre");
-
-    content.textContent = doc.content || "";
-
-    content.style.cssText = `
-      white-space:pre-wrap;
-      overflow-wrap:anywhere;
-      font-size:17px;
-      line-height:1.6;
-      padding:15px;
-      background:#222;
-      border-radius:10px;
-    `;
-
-    viewer.appendChild(content);
-
-  } else if (/\.pdf$/i.test(doc.name)) {
-
-    url = URL.createObjectURL(doc.file);
-
-    const frame = document.createElement("iframe");
-
-    frame.src = url;
-
-    frame.style.cssText = `
-      width:100%;
-      height:75vh;
-      border:0;
-      background:white;
-    `;
-
-    viewer.appendChild(frame);
-
-  } else {
-
-    const message = document.createElement("p");
-
-    message.textContent =
-      "This file format requires a compatible document viewer.";
-
-    viewer.appendChild(message);
-  }
-
-  const download = document.createElement("button");
-
-  download.textContent = "📥 Download";
-
-  download.onclick = () => downloadDocument(doc);
-
-  viewer.appendChild(download);
-
-  document.body.appendChild(viewer);
-
-  viewer.onclose = () => {
-    if (url) URL.revokeObjectURL(url);
-    viewer.remove();
-  };
-
-  viewer.showModal();
 }
   // KINGS ADVANCED PHOTO EDITOR
 
