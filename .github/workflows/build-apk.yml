@@ -1,0 +1,88 @@
+name: Build KINGS APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Create Android Project
+        run: |
+          mkdir -p app/src/main/java/com/kings/app
+          mkdir -p app/src/main/assets
+          cp index.html app/src/main/assets/
+          echo "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'KINGS'
+          include ':app'" > settings.gradle
+
+          echo "plugins {
+            id 'com.android.application' version '8.7.3'
+          }
+          android {
+            namespace 'com.kings.app'
+            compileSdk 35
+            defaultConfig {
+              applicationId 'com.kings.app'
+              minSdk 26
+              targetSdk 35
+              versionCode 1
+              versionName '1.0'
+            }
+          }" > app/build.gradle
+
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          <application android:label="KINGS" android:theme="@android:style/Theme.Material.NoActionBar">
+          <activity android:name=".MainActivity" android:exported="true">
+          <intent-filter>
+          <action android:name="android.intent.action.MAIN"/>
+          <category android:name="android.intent.category.LAUNCHER"/>
+          </intent-filter>
+          </activity>
+          </application>
+          </manifest>' > app/src/main/AndroidManifest.xml
+
+          echo 'package com.kings.app;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          public class MainActivity extends Activity {
+            @Override public void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.loadUrl("file:///android_asset/index.html");
+              setContentView(w);
+            }
+          }' > app/src/main/java/com/kings/app/MainActivity.java
+
+      - name: Build APK
+        run: gradle assembleDebug
+
+      - name: Download APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KINGS-APK
+          path: app/build/outputs/apk/debug/*.apk
