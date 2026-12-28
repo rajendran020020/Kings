@@ -4013,13 +4013,78 @@ document.getElementById("docInput").hidden = true;
     e.target.value = "";
   };
 
-  /* ICON POSITION */
 
-  document.getElementById("positionEdit").onclick = () => {
+/* FREE ICON POSITION */
 
-    moving = true;
-    alert("Select another icon to swap positions.");
+document.getElementById("positionEdit").onclick = () => {
+  moving = !moving;
+
+  if (moving) {
+    alert("Drag icons to move them.");
+  }
+};
+
+function enableFreeMove(button, app) {
+
+  if (!editing || !moving) return;
+
+  button.style.touchAction = "none";
+  button.style.cursor = "move";
+
+  let dragging = false;
+  let startX, startY, oldX, oldY;
+
+  button.onpointerdown = e => {
+
+    if (!editing || !moving) return;
+
+    e.preventDefault();
+
+    dragging = true;
+
+    startX = e.clientX;
+    startY = e.clientY;
+
+    oldX = app.offsetX || 0;
+    oldY = app.offsetY || 0;
+
+    button.setPointerCapture(e.pointerId);
+    button.style.zIndex = "100";
   };
+
+  button.onpointermove = e => {
+
+    if (!dragging) return;
+
+    app.offsetX = oldX + e.clientX - startX;
+    app.offsetY = oldY + e.clientY - startY;
+
+    button.style.transform =
+      `translate(${app.offsetX}px, ${app.offsetY}px)`;
+  };
+
+  button.onpointerup = () => {
+
+    if (!dragging) return;
+
+    dragging = false;
+    button.style.zIndex = "";
+    saveSettings();
+  };
+
+  button.onpointercancel = () => {
+    dragging = false;
+    button.style.zIndex = "";
+    saveSettings();
+  };
+
+  button.addEventListener("click", e => {
+    if (moving) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+}
 
   /* PLUS BUTTON COLOUR */
 
