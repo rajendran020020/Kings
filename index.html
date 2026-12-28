@@ -3006,23 +3006,39 @@ async function renderDocuments() {
 
 document.getElementById("docInput")
   .addEventListener("change", uploadDocuments);   
-  // KINGS NEW FILE MANAGER
+// KINGS CLEAN FILE MANAGER
 
-const managerStyle = document.createElement("style");
+const cleanStyle = document.createElement("style");
 
-managerStyle.textContent = `
-.kings-fab {
+cleanStyle.textContent = `
+#notes > h1, #notes > h2, #notes > form,
+#photos > h1, #photos > h2, #photos > input,
+#videos > h1, #videos > h2, #videos > input,
+#documents > h1, #documents > h2,
+#documents > input, #documents > textarea,
+#documents > button {
+  display:none !important;
+}
+
+#photos > button, #videos > button,
+#notes > button {
+  display:none !important;
+}
+
+#notes, #photos, #videos, #documents {
+  padding:55px 10px 85px;
+}
+
+#kingsPlus, #kingsBack {
   position:fixed;
-  bottom:20px;
-  width:44px;
-  height:44px;
-  padding:0;
+  bottom:18px;
+  width:42px;
+  height:42px;
   border-radius:50%;
-  z-index:1000;
-  font-size:22px;
+  padding:0;
   margin:0;
-  background:gold;
-  color:black;
+  font-size:25px;
+  z-index:1000;
 }
 
 #kingsPlus {
@@ -3031,93 +3047,114 @@ managerStyle.textContent = `
 }
 
 #kingsBack {
-  right:15px;
+  right:14px;
+}
+
+#kingsMore {
+  position:fixed;
+  top:8px;
+  right:10px;
+  background:#222;
+  color:gold;
+  padding:4px 12px;
+  font-size:24px;
+  z-index:1000;
 }
 
 #kingsMenu {
   position:fixed;
-  top:75px;
-  right:15px;
+  top:55px;
+  right:10px;
   background:#252525;
   border:1px solid #555;
   border-radius:12px;
+  padding:5px;
   z-index:2000;
-  padding:8px;
-  text-align:left;
 }
 
 #kingsMenu button {
   display:block;
-  width:100%;
   background:transparent;
   color:white;
   text-align:left;
-  font-size:15px;
+  width:100%;
   margin:0;
   padding:12px;
+  font-size:15px;
 }
 
-.kings-file {
+.king-list {
+  display:grid !important;
+  gap:8px;
+  max-width:900px;
+  margin:auto;
+}
+
+.king-item {
   background:#202020;
   padding:12px;
   border-radius:10px;
-  cursor:pointer;
   min-width:0;
   text-align:left;
+  cursor:pointer;
   color:white;
 }
 
-.kings-file-name {
+.king-name {
+  display:block;
+  white-space:nowrap;
   overflow:hidden;
   text-overflow:ellipsis;
-  white-space:nowrap;
-  display:block;
 }
 
-.kings-file img {
+.king-item img, .king-item video {
   width:100%;
-  max-height:140px;
+  max-height:150px;
   object-fit:cover;
-  border-radius:8px;
+  border-radius:6px;
 }
 
-.kings-more {
-  position:absolute;
-  right:8px;
-  top:8px;
-  background:transparent;
-  color:gold;
-  padding:5px;
-  margin:0;
+.king-item input[type=checkbox] {
+  width:20px;
+  height:20px;
+  margin:5px;
 }
 
-#documents, #photos, #notes, #videos {
-  padding-bottom:85px;
+.king-dialog {
+  width:90%;
+  max-width:450px;
+  background:#202020;
+  color:white;
+  border:1px solid #555;
+  border-radius:15px;
+  box-sizing:border-box;
+}
+
+.king-dialog::backdrop {
+  background:rgba(0,0,0,.75);
 }
 `;
 
-document.head.appendChild(managerStyle);
+document.head.appendChild(cleanStyle);
 
-let managerPage = "home";
-let managerSelect = false;
-let managerDelete = false;
-let managerSelected = new Set();
+let currentPage = "home";
+let selectionMode = "";
+let selectedFiles = new Set();
 let managerItems = [];
-let managerURLs = [];
+let managerUrls = [];
 
-const plus = document.createElement("button");
-plus.id = "kingsPlus";
-plus.className = "kings-fab";
-plus.textContent = "+";
-plus.hidden = true;
-document.body.appendChild(plus);
+function makeControl(id, label) {
+  const b = document.createElement("button");
+  b.id = id;
+  b.textContent = label;
+  b.hidden = true;
+  document.body.appendChild(b);
+  return b;
+}
 
-const back = document.createElement("button");
-back.id = "kingsBack";
-back.className = "kings-fab";
-back.textContent = "←";
-back.hidden = true;
-document.body.appendChild(back);
+const plus = makeControl("kingsPlus", "+");
+const back = makeControl("kingsBack", "←");
+const more = makeControl("kingsMore", "⋮");
 
 const menu = document.createElement("div");
 menu.id = "kingsMenu";
@@ -3128,259 +3165,336 @@ const oldShowPage = showPage;
 
 showPage = function(page) {
   oldShowPage(page);
-  managerPage = page;
-
+  currentPage = page;
+  selectionMode = "";
+  selectedFiles.clear();
   menu.hidden = true;
-  managerSelect = false;
-  managerDelete = false;
-  managerSelected.clear();
 
+  const active = [
+    "notes", "photos", "videos", "documents"
+  ].includes(page);
+
+  plus.hidden = !active;
+  more.hidden = !active;
   back.hidden = page === "home";
-
-  plus.hidden =
-    !["photos","documents"].includes(page);
-
-  document.querySelectorAll(
-    'button[onclick*="showPage"]'
-  ).forEach(b => {
-    if (b.textContent.includes("Back to Dashboard")) {
-      b.hidden = true;
-    }
-  });
 };
 
 back.onclick = () => {
   showPage(
-    managerPage === "dashboard"
-      ? "home"
-      : "dashboard"
+    currentPage === "dashboard" ? "home" : "dashboard"
   );
 };
 
-// Remove old upload controls
+function refreshFiles() {
+  if (currentPage === "notes") renderNotes();
+  if (currentPage === "photos") renderPhotos();
+  if (currentPage === "videos") renderVideos();
+  if (currentPage === "documents") renderDocuments();
+}
 
-document.getElementById("photoInput").hidden = true;
-document.getElementById("docInput").hidden = true;
+function changeView(view) {
+  localStorage.setItem("kings-view-" + currentPage, view);
+  selectionMode = "";
+  selectedFiles.clear();
+  refreshFiles();
+}
 
-document.querySelectorAll("#photos button")
-.forEach(b => {
-  if (b.textContent.includes("Upload Photos"))
-    b.hidden = true;
-});
+function startSelect(mode) {
+  selectionMode = mode;
+  selectedFiles.clear();
+  refreshFiles();
+}
 
-document.querySelectorAll("#documents button")
-.forEach(b => {
-  if (b.textContent.includes("Upload Files"))
-    b.hidden = true;
-});
+more.onclick = () => {
+  menu.replaceChildren();
+  menu.hidden = !menu.hidden;
 
-// Upload directly after selecting
+  const options = currentPage === "notes"
+    ? [
+        ["File Edit", editSelectedNote],
+        ["Select", () => startSelect("select")],
+        ["Files Delete", () => startSelect("delete")],
+        ["Files Information", () => startSelect("info")]
+      ]
+    : [
+        ["Grid View", () => changeView("grid")],
+        ["List View", () => changeView("list")],
+        ["Select Files", () => startSelect("select")],
+        ["Delete Files", () => startSelect("delete")],
+        ["File Information", () => startSelect("info")]
+      ];
 
-plus.onclick = () => {
-  if (managerPage === "photos")
-    document.getElementById("photoInput").click();
-
-  if (managerPage === "documents")
-    document.getElementById("docInput").click();
+  options.forEach(([label, action]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => {
+      menu.hidden = true;
+      action();
+    };
+    menu.appendChild(b);
+  });
 };
 
-document.getElementById("photoInput")
-.addEventListener("change", uploadPhotos);
+document.addEventListener("click", e => {
+  if (!menu.contains(e.target) && e.target !== more)
+    menu.hidden = true;
+});
 
-function managerMenu(page) {
-  const header = document.querySelector(
-    "#" + page + " h1"
+function infoFile(item) {
+  const blob = item.blob || item.file;
+
+  alert(
+    "Name: " + (item.name || item.title) +
+    "\nType: " + (blob?.type || item.mime || "Text") +
+    (blob ? "\nSize: " +
+      (blob.size / 1024).toFixed(1) + " KB" : "") +
+    (item.date ? "\nDate: " +
+      new Date(item.date).toLocaleString() : "")
   );
-
-  header.style.position = "relative";
-
-  if (header.querySelector(".kings-more")) return;
-
-  const b = document.createElement("button");
-  b.className = "kings-more";
-  b.textContent = "⋮";
-
-  b.onclick = () => {
-    menu.replaceChildren();
-    menu.hidden = !menu.hidden;
-
-    const options = [
-      ["Grid View", () => setManagerView("grid")],
-      ["List View", () => setManagerView("list")],
-      ["Select Files", () => startSelection(false)],
-      ["Delete Files", () => startSelection(true)],
-      ["File Information", () => startSelection(false, true)]
-    ];
-
-    options.forEach(([label, action]) => {
-      const item = document.createElement("button");
-      item.textContent = label;
-      item.onclick = () => {
-        menu.hidden = true;
-        action();
-      };
-      menu.appendChild(item);
-    });
-  };
-
-  header.appendChild(b);
 }
 
-function setManagerView(view) {
-  localStorage.setItem(
-    "kings-view-" + managerPage, view
-  );
-  refreshManager();
+async function deleteItem(item) {
+  if (currentPage === "photos") {
+    await photoAction("readwrite", s => s.delete(item.id));
+  } else if (currentPage === "videos") {
+    await videoAction("readwrite", s => s.delete(item.id));
+  } else if (currentPage === "documents") {
+    await docAction("readwrite", s => s.delete(item.id));
+  } else if (currentPage === "notes") {
+    const notes = getNotes();
+    notes.splice(item.id, 1);
+    localStorage.setItem(storageKey, JSON.stringify(notes));
+  }
 }
 
-function startSelection(deleting, info = false) {
-  managerSelect = true;
-  managerDelete = deleting;
-  managerSelected.clear();
+function selectionActions(list) {
+  if (!selectionMode) return;
 
-  window.managerInfoMode = info;
-  refreshManager();
+  const area = document.createElement("div");
+  area.style.gridColumn = "1 / -1";
+
+  const cancel = document.createElement("button");
+  cancel.textContent = "Cancel";
+  cancel.onclick = () => startSelect("");
+  area.appendChild(cancel);
+
+  if (selectionMode === "delete") {
+    const del = document.createElement("button");
+    del.textContent = "Delete Selected";
+    del.className = "delete";
+
+    del.onclick = async () => {
+      if (!selectedFiles.size) return;
+      if (!confirm("Delete selected files?")) return;
+
+      try {
+        const items = managerItems.filter(
+          x => selectedFiles.has(x.id)
+        );
+
+        if (currentPage === "notes") {
+          items.sort((a,b) => b.id-a.id);
+        }
+
+        for (const item of items)
+          await deleteItem(item);
+
+        startSelect("");
+      } catch {
+        alert("Delete failed.");
+        refreshFiles();
+      }
+    };
+
+    area.appendChild(del);
+  }
+
+  list.appendChild(area);
 }
 
-function refreshManager() {
-  if (managerPage === "documents") renderDocuments();
-  if (managerPage === "photos") renderPhotos();
-}
-
-function managerList(list, items, page) {
-  managerMenu(page);
+function cleanList(list, items, page) {
+  if (currentPage !== page) return;
 
   managerItems = items;
 
-  list.replaceChildren();
+  managerUrls.forEach(u => URL.revokeObjectURL(u));
+  managerUrls = [];
 
-  managerURLs.forEach(url => URL.revokeObjectURL(url));
-  managerURLs = [];
+  list.replaceChildren();
+  list.className = "king-list";
 
   const view = localStorage.getItem(
     "kings-view-" + page
-  ) || "list";
+  ) || "grid";
 
   list.style.cssText = `
-    display:grid;
     grid-template-columns:${
-      view === "grid"
-        ? "repeat(3,minmax(0,1fr))"
-        : "1fr"
+      view === "grid" && page !== "notes"
+        ? "repeat(3,minmax(0,1fr))" : "1fr"
     };
-    gap:8px;
-    margin:auto;
-    max-width:900px;
   `;
 
   if (!items.length) {
-    list.textContent = "No files saved.";
+    list.textContent = "No files saved yet.";
+    selectionActions(list);
     return;
   }
 
   items.forEach(item => {
     const card = document.createElement("div");
-    card.className = "kings-file";
+    card.className = "king-item";
 
     const blob = item.blob || item.file;
 
-    if (view === "grid" &&
-        blob && blob.type.startsWith("image/")) {
-      const img = document.createElement("img");
-      const url = URL.createObjectURL(blob);
-      managerURLs.push(url);
-      img.src = url;
-      card.appendChild(img);
-    }
-
-    const name = document.createElement("span");
-    name.className = "kings-file-name";
-    name.textContent = item.name;
-    card.appendChild(name);
-
-    if (managerSelect) {
+    if (selectionMode) {
       const check = document.createElement("input");
       check.type = "checkbox";
-      check.style.width = "20px";
-      check.checked = managerSelected.has(item.id);
-      card.prepend(check);
+      check.checked = selectedFiles.has(item.id);
+
+      card.appendChild(check);
 
       card.onclick = () => {
-        check.checked = !managerSelected.has(item.id);
-        if (check.checked) managerSelected.add(item.id);
-        else managerSelected.delete(item.id);
+        check.checked = !selectedFiles.has(item.id);
 
-        if (window.managerInfoMode && check.checked) {
-          alert(
-            "Name: " + item.name +
-            "\nType: " + (blob?.type || "Text") +
-            "\nSize: " +
-            (blob ? (blob.size/1024).toFixed(1) : "0") +
-            " KB" +
-            "\nDate: " +
-            (item.date
-              ? new Date(item.date).toLocaleString()
-              : "Unknown")
-          );
-        }
+        if (check.checked) selectedFiles.add(item.id);
+        else selectedFiles.delete(item.id);
+
+        if (selectionMode === "info" && check.checked)
+          infoFile(item);
       };
     } else {
       card.onclick = () => {
-        if (page === "photos")
-          openPhotoViewer(item);
-        else
-          openManagedDocument(item);
+        if (page === "photos") openPhotoViewer(item);
+        if (page === "videos")
+          openKingsPlayer(items.indexOf(item));
+        if (page === "documents") viewDocument(item);
+        if (page === "notes") noteEditor(item.id);
       };
+    }
+
+    if (blob && blob.type.startsWith("image/")) {
+      const img = document.createElement("img");
+      const url = URL.createObjectURL(blob);
+      managerUrls.push(url);
+      img.src = url;
+      card.appendChild(img);
+    } else if (page === "videos") {
+      const video = document.createElement("video");
+      const url = URL.createObjectURL(blob);
+      managerUrls.push(url);
+      video.src = url;
+      video.preload = "metadata";
+      video.muted = true;
+      video.playsInline = true;
+      card.appendChild(video);
+    } else if (page === "documents") {
+      const icon = document.createElement("div");
+      icon.textContent = "📄";
+      icon.style.fontSize = "28px";
+      card.appendChild(icon);
+    }
+
+    const name = document.createElement("span");
+    name.className = "king-name";
+    name.textContent = item.name || item.title;
+    card.appendChild(name);
+
+    if (page === "notes") {
+      const content = document.createElement("p");
+      content.textContent = item.content;
+      content.style.cssText =
+        "white-space:pre-wrap;overflow:hidden;" +
+        "max-height:65px;color:#bbb;";
+      card.appendChild(content);
     }
 
     list.appendChild(card);
   });
 
-  if (managerSelect) {
-    const actions = document.createElement("div");
-    actions.style.gridColumn = "1 / -1";
+  selectionActions(list);
+}
 
-    const cancel = document.createElement("button");
-    cancel.textContent = "Cancel";
-    cancel.onclick = () => {
-      managerSelect = false;
-      managerSelected.clear();
-      refreshManager();
-    };
+// NOTES
 
-    actions.appendChild(cancel);
+renderNotes = function() {
+  const notes = getNotes().map((n,i) => ({
+    ...n, id:i
+  })).reverse();
 
-    if (managerDelete) {
-      const del = document.createElement("button");
-      del.textContent = "Delete Selected";
-      del.className = "delete";
+  cleanList(
+    document.getElementById("notesList"),
+    notes, "notes"
+  );
+};
 
-      del.onclick = async () => {
-        if (!managerSelected.size) return;
-        if (!confirm("Delete selected files?")) return;
+function noteEditor(index = null) {
+  const notes = getNotes();
+  const note = index === null
+    ? {title:"", content:""} : notes[index];
 
-        try {
-          for (const id of managerSelected) {
-            if (page === "photos")
-              await photoAction("readwrite", s => s.delete(id));
-            else
-              await docAction("readwrite", s => s.delete(id));
-          }
+  if (!note) return;
 
-          managerSelect = false;
-          managerSelected.clear();
-          refreshManager();
-        } catch {
-          alert("Delete failed.");
-        }
-      };
+  const dialog = document.createElement("dialog");
+  dialog.className = "king-dialog";
 
-      actions.appendChild(del);
+  dialog.innerHTML = `
+    <input class="note-title" placeholder="Note title">
+    <textarea class="note-body"
+      placeholder="Write your note..."></textarea>
+    <button class="note-save">Save</button>
+    <button class="note-cancel">Cancel</button>
+  `;
+
+  const title = dialog.querySelector(".note-title");
+  const body = dialog.querySelector(".note-body");
+
+  title.value = note.title;
+  body.value = note.content;
+
+  dialog.querySelector(".note-save").onclick = () => {
+    if (!title.value.trim() || !body.value.trim()) {
+      alert("Enter title and note.");
+      return;
     }
 
-    list.appendChild(actions);
-  }
+    const current = getNotes();
+    const updated = {
+      title:title.value.trim(),
+      content:body.value.trim()
+    };
+
+    if (index === null) current.push(updated);
+    else current[index] = updated;
+
+    localStorage.setItem(storageKey, JSON.stringify(current));
+    dialog.close();
+    renderNotes();
+  };
+
+  dialog.querySelector(".note-cancel").onclick =
+    () => dialog.close();
+
+  document.body.appendChild(dialog);
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
 }
+
+function editSelectedNote() {
+  if (selectedFiles.size === 1) {
+    const id = Array.from(selectedFiles)[0];
+    startSelect("");
+    noteEditor(id);
+    return;
+  }
+
+  selectionMode = "edit";
+  selectedFiles.clear();
+  refreshFiles();
+
+  alert("Select one note to edit.");
+}
+
+// PHOTOS
 
 renderPhotos = async function() {
   try {
@@ -3388,138 +3502,138 @@ renderPhotos = async function() {
       "readonly", s => s.getAll()
     );
 
-    managerList(
+    cleanList(
       document.getElementById("photoGallery"),
       items.reverse(), "photos"
     );
   } catch {
-    document.getElementById("photoStatus")
-      .textContent = "Gallery loading failed.";
+    document.getElementById("photoStatus").textContent =
+      "Could not load photos.";
   }
 };
 
-renderDocuments = async function() {
-  const items = await docAction(
-    "readonly", s => s.getAll()
-  );
+// VIDEOS
 
-  items.sort((a,b) => b.date-a.date);
+renderVideos = async function() {
+  try {
+    kingsVideos = await videoAction(
+      "readonly", s => s.getAll()
+    );
 
-  managerList(
-    document.getElementById("documentList"),
-    items, "documents"
-  );
+    kingsVideos.reverse();
+
+    cleanList(
+      document.getElementById("videoGallery"),
+      kingsVideos, "videos"
+    );
+  } catch {
+    document.getElementById("videoStatus").textContent =
+      "Could not load videos.";
+  }
 };
 
-function openManagedDocument(item) {
-  const viewer = document.createElement("dialog");
+// DOCUMENTS
 
-  viewer.style.cssText = `
-    position:fixed;inset:0;
-    width:100%;height:100%;
-    max-width:none;max-height:none;
-    margin:0;padding:15px;
-    box-sizing:border-box;
-    background:#101010;color:white;
-    border:0;
-  `;
+renderDocuments = async function() {
+  try {
+    const items = await docAction(
+      "readonly", s => s.getAll()
+    );
 
-  const more = document.createElement("button");
-  more.textContent = "⋮";
-  more.style.cssText = `
-    position:absolute;right:8px;top:5px;
-  `;
+    items.sort((a,b) => b.date-a.date);
+
+    cleanList(
+      document.getElementById("documentList"),
+      items, "documents"
+    );
+  } catch {
+    document.getElementById("docStatus").textContent =
+      "Could not load documents.";
+  }
+};
+
+function viewDocument(item) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "king-dialog";
+  dialog.style.width = "95%";
+  dialog.style.maxWidth = "900px";
 
   const title = document.createElement("h3");
   title.textContent = item.name;
-  title.style.paddingRight = "45px";
+  title.style.cssText =
+    "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
 
-  const content = document.createElement("div");
+  dialog.appendChild(title);
+
   let url = "";
 
   if (item.type === "text") {
-    const text = document.createElement("pre");
-    text.textContent = item.content;
-    text.style.whiteSpace = "pre-wrap";
-    content.appendChild(text);
-  } else {
+    const content = document.createElement("pre");
+    content.textContent = item.content;
+    content.style.whiteSpace = "pre-wrap";
+    dialog.appendChild(content);
+  } else if (item.blob) {
     url = URL.createObjectURL(item.blob);
 
-    const frame = document.createElement("iframe");
-    frame.src = url;
-    frame.style.cssText =
-      "width:100%;height:75vh;border:0;background:white";
-    content.appendChild(frame);
+    if (item.blob.type.startsWith("image/")) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.style.cssText =
+        "width:100%;max-height:65vh;object-fit:contain;";
+      dialog.appendChild(img);
+    } else {
+      const frame = document.createElement("iframe");
+      frame.src = url;
+      frame.style.cssText =
+        "width:100%;height:60vh;border:0;background:white;";
+      dialog.appendChild(frame);
+    }
   }
-
-  const actions = document.createElement("div");
-  actions.hidden = true;
-
-  function action(label, fn) {
-    const b = document.createElement("button");
-    b.textContent = label;
-    b.onclick = fn;
-    actions.appendChild(b);
-  }
-
-  more.onclick = () => actions.hidden = !actions.hidden;
-
-  if (item.type === "text") {
-    action("Edit", () => {
-      editingDocId = item.id;
-      document.getElementById("docTitle").value = item.name;
-      document.getElementById("docContent").value = item.content;
-      viewer.close();
-      document.getElementById("docTitle").scrollIntoView();
-    });
-  }
-
-  action("File Information", () => {
-    alert(
-      item.name + "\n" +
-      (item.date
-        ? new Date(item.date).toLocaleString()
-        : "Date unknown")
-    );
-  });
-
-  action("Delete", async () => {
-    if (!confirm("Delete this document?")) return;
-    await docAction("readwrite", s => s.delete(item.id));
-    viewer.close();
-    await renderDocuments();
-  });
-
-  action("Download", () => {
-    const blob = item.type === "text"
-      ? new Blob([item.content], {type:"text/plain"})
-      : item.blob;
-
-    const u = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = u;
-    a.download = item.type === "text"
-      ? item.name + ".txt" : item.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(u), 10000);
-  });
 
   const close = document.createElement("button");
   close.textContent = "←";
-  close.className = "kings-fab";
-  close.style.right = "15px";
-  close.onclick = () => viewer.close();
+  close.onclick = () => dialog.close();
+  dialog.appendChild(close);
 
-  viewer.append(title, more, actions, content, close);
-  document.body.appendChild(viewer);
-
-  viewer.onclose = () => {
+  document.body.appendChild(dialog);
+  dialog.onclose = () => {
     if (url) URL.revokeObjectURL(url);
-    viewer.remove();
+    dialog.remove();
   };
 
-  viewer.showModal();
+  dialog.showModal();
 }
+
+// PLUS BUTTON
+
+plus.onclick = () => {
+  if (currentPage === "notes")
+    noteEditor();
+
+  if (currentPage === "photos")
+    document.getElementById("photoInput").click();
+
+  if (currentPage === "videos")
+    document.getElementById("videoInput").click();
+
+  if (currentPage === "documents")
+    document.getElementById("docInput").click();
+};
+
+document.getElementById("photoInput")
+  .addEventListener("change", uploadPhotos);
+
+document.getElementById("videoInput")
+  .addEventListener("change", uploadVideos);
+
+// Hide old document upload and text editor controls
+
+document.querySelectorAll("#documents > button")
+  .forEach(b => b.hidden = true);
+
+document.getElementById("docTitle").hidden = true;
+document.getElementById("docContent").hidden = true;
+document.getElementById("docInput").hidden = true;
   </script>                        
 </body>
 </html>
