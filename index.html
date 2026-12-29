@@ -560,9 +560,9 @@ async function uploadPhotos() {
     status.textContent = "Photos saved successfully!";
     await renderPhotos();
 
-  } catch (error) {
-    status.textContent =
-      "Upload failed. Check browser storage space.";
+    } catch (error) {
+    status.textContent = "Upload failed: " + error.message;
+    alert("Photo upload failed: " + error.message);
   }
 }
 
