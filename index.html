@@ -520,8 +520,7 @@ async function uploadPhotos() {
 
   try {
     for (const file of files) {
-      if (!file.type.startsWith("image/")) continue;
-
+      
       await photoAction("readwrite", store =>
         store.add({
           name: file.name,
