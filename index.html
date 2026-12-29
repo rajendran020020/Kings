@@ -783,7 +783,7 @@ async function uploadVideos() {
     input.value = "";
     status.textContent = "Videos saved successfully!";
   } catch {
-    status.textContent = "Upload failed. Check storage.";
+    status.textContent = "Upload failed: " + error.message;
   }
 
   await renderVideos();
