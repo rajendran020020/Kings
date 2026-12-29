@@ -31,7 +31,22 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient());
 
         web.setWebChromeClient(new WebChromeClient() {
+@Override
+public boolean onJsAlert(
+    WebView view,
+    String url,
+    String message,
+    JsResult result) {
 
+    new android.app.AlertDialog.Builder(MainActivity.this)
+        .setMessage(message)
+        .setPositiveButton("OK",
+            (dialog, which) -> result.confirm())
+        .setOnCancelListener(dialog -> result.cancel())
+        .show();
+
+    return true;
+}
             @Override
             public boolean onShowFileChooser(
                 WebView v,
