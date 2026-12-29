@@ -477,31 +477,57 @@ function openPhotoDB() {
   });
 }
 
+
+
 async function photoAction(mode, action) {
   const db = await openPhotoDB();
 
   return new Promise((resolve, reject) => {
     const tx = db.transaction("photos", mode);
     const store = tx.objectStore("photos");
-    const request = action(store);
 
-    tx.oncomplete = () => {
-      const result = request.result;
-      db.close();
-      resolve(result);
-    };
+    let result;
+    let request;
 
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error);
-    };
+    try {
+      request = action(store);
 
-    tx.onabort = () => {
+      request.onsuccess = () => {
+        result = request.result;
+      };
+
+      request.onerror = () => {
+        db.close();
+        reject(request.error);
+      };
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve(result);
+      };
+
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error || new Error("Database transaction failed"));
+      };
+
+      tx.onabort = () => {
+        db.close();
+        reject(tx.error || new Error("Storage failed"));
+      };
+
+    } catch (error) {
       db.close();
-      reject(tx.error || new Error("Storage failed"));
-    };
+      reject(error);
+    }
   });
 }
+
+function openPhotos() {
+  showPage("photos");
+  renderPhotos();
+}
+
 
 function openPhotos() {
   showPage("photos");
