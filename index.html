@@ -751,23 +751,41 @@ function openVideoDB() {
     req.onerror = () => reject(req.error);
   });
 }
-
 async function videoAction(mode, action) {
   const db = await openVideoDB();
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("videos", mode);
-    const req = action(tx.objectStore("videos"));
+    let tx;
+    let result;
 
-    tx.oncomplete = () => {
-      db.close();
-      resolve(req.result);
-    };
+    try {
+      tx = db.transaction("videos", mode);
+      const store = tx.objectStore("videos");
+      const request = action(store);
 
-    tx.onabort = () => {
+      request.onsuccess = () => {
+        result = request.result;
+      };
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve(result);
+      };
+
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error || new Error("Database error"));
+      };
+
+      tx.onabort = () => {
+        db.close();
+        reject(tx.error || new Error("Storage failed"));
+      };
+
+    } catch (error) {
       db.close();
-      reject(tx.error || new Error("Storage failed"));
-    };
+      reject(error);
+    }
   });
 }
 
