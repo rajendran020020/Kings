@@ -480,25 +480,22 @@ function openPhotoDB() {
 
 
 async function photoAction(mode, action) {
+  async function photoAction(mode, action) {
   const db = await openPhotoDB();
 
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("photos", mode);
-    const store = tx.objectStore("photos");
-
-    let result;
+    let tx;
     let request;
+    let result;
 
     try {
+      tx = db.transaction("photos", mode);
+      const store = tx.objectStore("photos");
+
       request = action(store);
 
       request.onsuccess = () => {
         result = request.result;
-      };
-
-      request.onerror = () => {
-        db.close();
-        reject(request.error);
       };
 
       tx.oncomplete = () => {
@@ -508,7 +505,7 @@ async function photoAction(mode, action) {
 
       tx.onerror = () => {
         db.close();
-        reject(tx.error || new Error("Database transaction failed"));
+        reject(tx.error || new Error("Database error"));
       };
 
       tx.onabort = () => {
@@ -517,12 +514,11 @@ async function photoAction(mode, action) {
       };
 
     } catch (error) {
-      db.close();
+      if (db) db.close();
       reject(error);
     }
   });
 }
-
 function openPhotos() {
   showPage("photos");
   renderPhotos();
