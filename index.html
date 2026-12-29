@@ -784,9 +784,10 @@ async function uploadVideos() {
 
     input.value = "";
     status.textContent = "Videos saved successfully!";
-  } catch {
-    status.textContent = "Upload failed: " + error.message;
-  }
+catch (error) {
+  status.textContent = "Upload failed: " + error.message;
+  alert("Upload failed: " + error.message);
+}
 
   await renderVideos();
 }
