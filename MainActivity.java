@@ -62,6 +62,9 @@ public boolean onJsAlert(
                 try {
                     Intent intent = p.createIntent();
 
+                    if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
                     intent.addFlags(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     );
