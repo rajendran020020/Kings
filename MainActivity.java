@@ -5,11 +5,20 @@ import android.os.Bundle;
 import android.content.Intent;
 import android.net.Uri;
 import android.webkit.*;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
 
-    WebView web;
-    ValueCallback<Uri[]> pending;
+    private static final String APP_ORIGIN =
+        "https://appassets.androidplatform.net/";
+
+    private WebView web;
+    private ValueCallback<Uri[]> pending;
 
     @Override
     public void onCreate(Bundle b) {
@@ -77,7 +86,38 @@ public boolean onJsAlert(
             }
         });
 
-        web.loadUrl("file:///android_asset/index.html");
+        loadApp();
+    }
+
+    private void loadApp() {
+        StringBuilder html = new StringBuilder();
+
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(
+                    getAssets().open("index.html"),
+                    StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                html.append(line).append('\n');
+            }
+
+            web.loadDataWithBaseURL(
+                APP_ORIGIN,
+                html.toString(),
+                "text/html",
+                "UTF-8",
+                null
+            );
+        } catch (IOException error) {
+            Log.e("Kings", "Unable to load bundled app", error);
+            web.loadDataWithBaseURL(
+                APP_ORIGIN,
+                "<html><body>Unable to load Kings app.</body></html>",
+                "text/html",
+                "UTF-8",
+                null
+            );
+        }
     }
 
     @Override
